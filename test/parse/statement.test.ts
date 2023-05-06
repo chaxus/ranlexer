@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parse, tokenize } from '@/parser'
+import { parse } from '@/parser'
 
 describe('statement', () => {
   it('throw Error();', () => {

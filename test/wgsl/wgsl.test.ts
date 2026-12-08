@@ -8,6 +8,7 @@ import {
   lintWgsl,
   minifyWgsl,
   parseWgsl,
+  ranlexerReflectExtension,
   reflectWgsl,
   tokenizeWgsl,
 } from '../../src/wgsl';
@@ -253,5 +254,35 @@ describe('ranlexer/wgsl WESL linker (import + DCE + @if)', () => {
       'sky/horizon::unusedDeadHelper',
     );
     expect(result.strippedDeclarations).toContain('post/main::f16OnlyPath');
+  });
+
+  it('adapts cleanly as a wesl-plugin Extension via ranlexerReflectExtension()', async () => {
+    const ext = ranlexerReflectExtension({ minify: true, lint: 'error' });
+    expect(ext.extensionName).toBe('reflect');
+    const js = await ext.emitFn(
+      '/project/shaders/main.wesl',
+      {
+        async weslMain() {
+          return 'main';
+        },
+        async weslSrc() {
+          return {
+            'util.wgsl':
+              'fn scale(x: f32) -> f32 { return x * 2.0; } fn dead() -> f32 { return 0.0; }',
+            'main.wesl': `
+              import package::util::scale;
+              struct U { t: f32, v: vec3f }
+              @group(0) @binding(0) var<uniform> u: U;
+              @fragment fn fs_main() -> @location(0) vec4f { return vec4f(u.v * scale(u.t), 1.0); }
+            `,
+          };
+        },
+      },
+      {},
+    );
+    expect(js).toContain('fn scale');
+    expect(js).not.toContain('dead');
+    expect(js).toContain('"size":32');
+    expect(js).toContain('"name":"fs_main"');
   });
 });

@@ -34,3 +34,9 @@ export {
   type TokenizeWgslOptions,
 } from './tokenizer';
 export { linkWesl, type LinkWeslOptions, type LinkWeslResult } from './wesl';
+export {
+  ranlexerReflectExtension,
+  type RanlexerReflectExtensionOptions,
+  type WeslPluginExtension,
+  type WeslPluginExtensionApi,
+} from './wesl-extension';

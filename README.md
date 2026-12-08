@@ -207,3 +207,22 @@ export default defineConfig({
 import shaderCode, { structs, bindings, entryPoints } from './shader.wgsl';
 import shaderMeta from './shader.wgsl?reflect';
 ```
+
+### Official `wesl-plugin` Extension (`ranlexerReflectExtension`)
+
+Use `ranlexer/wgsl`'s struct layout reflection, static linter, and optional minifier directly inside the official `wesl-plugin`:
+
+```ts
+import { defineConfig } from 'vite';
+import { staticBuildExtension } from 'wesl-plugin';
+import viteWesl from 'wesl-plugin/vite';
+import { ranlexerReflectExtension } from 'ranlexer/wgsl';
+
+export default defineConfig({
+  plugins: [
+    viteWesl({
+      extensions: [staticBuildExtension, ranlexerReflectExtension()],
+    }),
+  ],
+});
+```

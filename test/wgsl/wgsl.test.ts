@@ -285,4 +285,34 @@ describe('ranlexer/wgsl WESL linker (import + DCE + @if)', () => {
     expect(js).toContain('"size":32');
     expect(js).toContain('"name":"fs_main"');
   });
+
+  it('strips nested @if((A && B)) by exact span and renames aliases by tokens without corrupting comments', () => {
+    const result = linkWesl({
+      rootModuleName: 'main',
+      conditions: { A: true, B: true, C: false },
+      weslSrc: {
+        'util.wgsl': `
+          @if((A && B) && !C)
+          fn helper(x: f32) -> f32 {
+            // comment mentioning helper and @if(FAKE) must stay intact
+            return x + 1.0;
+          }
+        `,
+        'main.wesl': `
+          import package::util::helper as renamedHelper;
+          @compute @workgroup_size(1)
+          fn main() {
+            let v = renamedHelper(2.0);
+            _ = v;
+          }
+        `,
+      },
+    });
+
+    expect(result.code).toContain('fn renamedHelper(x: f32) -> f32');
+    expect(result.code).toContain(
+      '// comment mentioning helper and @if(FAKE) must stay intact',
+    );
+    expect(result.code).not.toMatch(/@if\s*\(\(A/);
+  });
 });

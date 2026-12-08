@@ -1,3 +1,4 @@
+import MagicString from 'magic-string';
 import type { WgslAttr, WgslDeclaration, WgslModule } from './ast';
 import { parseWgsl } from './parser';
 import { tokenizeWgsl } from './tokenizer';
@@ -25,27 +26,60 @@ const normalizeModuleKey = (raw: string): string =>
     .replace(/^\.\//, '')
     .replace(/\.(?:wesl|wgsl)$/, '');
 
+/** Recursive-descent boolean evaluator for WESL `@if(...)` expressions (`!`, `&&`, `||`, `(...)`). */
 const evalIfCondition = (
   expr: string,
   conditions: Record<string, boolean>,
 ): boolean => {
-  const trimmed = expr.trim();
-  if (trimmed.startsWith('!')) {
-    return !evalIfCondition(trimmed.slice(1), conditions);
-  }
-  if (trimmed.includes('&&')) {
-    return trimmed
-      .split('&&')
-      .every((part) => evalIfCondition(part, conditions));
-  }
-  if (trimmed.includes('||')) {
-    return trimmed
-      .split('||')
-      .some((part) => evalIfCondition(part, conditions));
-  }
-  if (trimmed === 'true') return true;
-  if (trimmed === 'false') return false;
-  return Boolean(conditions[trimmed]);
+  const tokens = tokenizeWgsl(expr, { includeComments: false }).filter(
+    (t) => t.kind !== 'eof',
+  );
+  let pos = 0;
+
+  const parseOr = (): boolean => {
+    let left = parseAnd();
+    while (tokens[pos]?.value === '||') {
+      pos++;
+      const right = parseAnd();
+      left = left || right;
+    }
+    return left;
+  };
+
+  const parseAnd = (): boolean => {
+    let left = parseUnary();
+    while (tokens[pos]?.value === '&&') {
+      pos++;
+      const right = parseUnary();
+      left = left && right;
+    }
+    return left;
+  };
+
+  const parseUnary = (): boolean => {
+    if (tokens[pos]?.value === '!') {
+      pos++;
+      return !parseUnary();
+    }
+    return parsePrimary();
+  };
+
+  const parsePrimary = (): boolean => {
+    const tok = tokens[pos];
+    if (!tok) return false;
+    if (tok.value === '(') {
+      pos++;
+      const val = parseOr();
+      if (tokens[pos]?.value === ')') pos++;
+      return val;
+    }
+    pos++;
+    if (tok.value === 'true') return true;
+    if (tok.value === 'false') return false;
+    return Boolean(conditions[tok.value]);
+  };
+
+  return parseOr();
 };
 
 const passesIfAttrs = (
@@ -66,18 +100,54 @@ const getDeclName = (decl: WgslDeclaration): string | null =>
 const getDeclAttrs = (decl: WgslDeclaration): WgslAttr[] =>
   decl.kind === 'alias' || decl.kind === 'const_assert' ? [] : decl.attrs;
 
-/** Slice original source for a declaration, including its leading `@attr(...)` list. */
+/**
+ * Slice a declaration's original source using exact AST spans via `MagicString`,
+ * removing `@if(...)` attributes by span without touching comments or nested parens.
+ */
 const sliceDeclSource = (source: string, decl: WgslDeclaration): string => {
   const attrs = getDeclAttrs(decl);
   const start = attrs[0] ? attrs[0].span.start : decl.span.start;
   let end = decl.span.end;
-  // Include trailing semicolon if present right after struct closing brace
   if (decl.kind === 'struct' && source[end] === ';') {
     end++;
   }
-  // Strip `@if(...)` attributes from emitted WGSL so output is standard WGSL
-  const raw = source.slice(start, end);
-  return raw.replace(/@if\s*\([^)]*\)\s*/g, '');
+
+  const ms = new MagicString(source);
+  for (const attr of attrs) {
+    if (attr.name !== 'if') continue;
+    let removeEnd = attr.span.end;
+    while (
+      removeEnd < end &&
+      (source[removeEnd] === ' ' ||
+        source[removeEnd] === '\t' ||
+        source[removeEnd] === '\r' ||
+        source[removeEnd] === '\n')
+    ) {
+      removeEnd++;
+    }
+    ms.remove(attr.span.start, removeEnd);
+  }
+
+  return ms.slice(start, end).trim();
+};
+
+/**
+ * Rename an identifier across a declaration snippet using WGSL token spans (`MagicString`).
+ * Never touches comments or substrings inside other identifiers.
+ */
+const renameIdentByTokens = (
+  snippet: string,
+  fromName: string,
+  toName: string,
+): string => {
+  if (fromName === toName) return snippet;
+  const ms = new MagicString(snippet);
+  for (const tok of tokenizeWgsl(snippet, { includeComments: false })) {
+    if (tok.kind === 'ident' && tok.value === fromName) {
+      ms.overwrite(tok.start, tok.end, toName);
+    }
+  }
+  return ms.toString();
 };
 
 const collectIdentRefs = (source: string): Set<string> => {
@@ -171,55 +241,6 @@ export function linkWesl(options: LinkWeslOptions): LinkWeslResult {
     return map;
   };
 
-  /** Emit a single symbol from an imported module + its transitive dependencies. */
-  const requireSymbol = (
-    modKey: string,
-    symbolName: string,
-    alias?: string,
-  ): void => {
-    const uniqueKey = `${modKey}::${symbolName}`;
-    if (emittedKeys.has(uniqueKey)) return;
-    emittedKeys.add(uniqueKey);
-    includedModules.add(modKey);
-
-    const mod = getModule(modKey);
-    const src = sources.get(modKey)!;
-    const declMap = getActiveDecls(modKey);
-    const decl = declMap.get(symbolName);
-    if (!decl) {
-      throw new Error(
-        `[ranlexer/wgsl] Symbol '${symbolName}' not found in WESL module '${modKey}'`,
-      );
-    }
-
-    // Build import map for this module so transitive imports resolve too
-    const importMap = buildImportMap(modKey, mod);
-    const declCode = sliceDeclSource(src, decl);
-    const refs = collectIdentRefs(declCode);
-
-    for (const ref of refs) {
-      if (ref === symbolName) continue;
-      if (declMap.has(ref)) {
-        requireSymbol(modKey, ref);
-      } else if (importMap.has(ref)) {
-        const target = importMap.get(ref)!;
-        requireSymbol(target.modKey, target.symbol, target.alias);
-      }
-    }
-
-    let finalCode = declCode;
-    if (alias && alias !== symbolName) {
-      // Rename declaration symbol when imported with `as alias`
-      finalCode = finalCode.replace(new RegExp(`\\b${symbolName}\\b`), alias);
-    }
-
-    emittedOrder.push({
-      modKey,
-      declName: alias ?? symbolName,
-      code: finalCode,
-    });
-  };
-
   const buildImportMap = (
     modKey: string,
     mod: WgslModule,
@@ -253,6 +274,53 @@ export function linkWesl(options: LinkWeslOptions): LinkWeslResult {
     return map;
   };
 
+  /** Emit a single symbol from an imported module + its transitive dependencies. */
+  const requireSymbol = (
+    modKey: string,
+    symbolName: string,
+    alias?: string,
+  ): void => {
+    const uniqueKey = `${modKey}::${symbolName}`;
+    if (emittedKeys.has(uniqueKey)) return;
+    emittedKeys.add(uniqueKey);
+    includedModules.add(modKey);
+
+    const mod = getModule(modKey);
+    const src = sources.get(modKey)!;
+    const declMap = getActiveDecls(modKey);
+    const decl = declMap.get(symbolName);
+    if (!decl) {
+      throw new Error(
+        `[ranlexer/wgsl] Symbol '${symbolName}' not found in WESL module '${modKey}'`,
+      );
+    }
+
+    const importMap = buildImportMap(modKey, mod);
+    const declCode = sliceDeclSource(src, decl);
+    const refs = collectIdentRefs(declCode);
+
+    for (const ref of refs) {
+      if (ref === symbolName) continue;
+      if (declMap.has(ref)) {
+        requireSymbol(modKey, ref);
+      } else if (importMap.has(ref)) {
+        const target = importMap.get(ref)!;
+        requireSymbol(target.modKey, target.symbol, target.alias);
+      }
+    }
+
+    const finalCode =
+      alias && alias !== symbolName
+        ? renameIdentByTokens(declCode, symbolName, alias)
+        : declCode;
+
+    emittedOrder.push({
+      modKey,
+      declName: alias ?? symbolName,
+      code: finalCode,
+    });
+  };
+
   const rootMod = getModule(rootKey);
   const rootSrc = sources.get(rootKey)!;
   const rootImportMap = buildImportMap(rootKey, rootMod);
@@ -261,7 +329,6 @@ export function linkWesl(options: LinkWeslOptions): LinkWeslResult {
     directives.add(rootSrc.slice(dir.span.start, dir.span.end).trim());
   }
 
-  // Collect root declarations that pass `@if(...)`
   const rootDeclSnippets: string[] = [];
   const rootReferencedIdents = new Set<string>();
   for (const decl of rootMod.declarations) {
@@ -277,7 +344,6 @@ export function linkWesl(options: LinkWeslOptions): LinkWeslResult {
     }
   }
 
-  // Resolve imported symbols (with DCE: only pull symbols referenced by root or transitively)
   for (const [localName, target] of rootImportMap.entries()) {
     if (!dce || rootReferencedIdents.has(localName)) {
       requireSymbol(target.modKey, target.symbol, target.alias);
@@ -286,7 +352,6 @@ export function linkWesl(options: LinkWeslOptions): LinkWeslResult {
     }
   }
 
-  // Record unreferenced symbols in visited imported modules for diagnostics/visibility
   if (dce) {
     for (const modKey of includedModules) {
       if (modKey === rootKey) continue;

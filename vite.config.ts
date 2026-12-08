@@ -1,30 +1,23 @@
-import path, { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import dts from 'vite-plugin-dts';
 
-const __filename = fileURLToPath(import.meta.url);
-
-const __dirname = path.dirname(__filename);
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   build: {
     minify: true,
     rollupOptions: {
-      external: ['node:fs', 'node:path', 'node:fs/promises'],
-      output: {
-        globals: {
-          'node:fs': 'fs',
-          'node:path': 'path',
-          'node:fs/promises': 'fs/promises',
-        },
-      },
+      external: ['node:fs', 'node:path', 'node:fs/promises', 'vite'],
     },
     lib: {
-      entry: './index.ts',
-      name: 'ranlexer',
-      fileName: 'index',
-      formats: ['es', 'umd'],
+      entry: {
+        index: resolve(__dirname, 'index.ts'),
+        wgsl: resolve(__dirname, 'src/wgsl/index.ts'),
+        'vite-wgsl': resolve(__dirname, 'src/vite/wgsl.ts'),
+      },
+      formats: ['es', 'cjs'],
     },
   },
   resolve: {
@@ -33,5 +26,9 @@ export default defineConfig({
     },
     extensions: ['.mjs', '.js', '.ts', '.jsx', '.tsx', '.json'],
   },
-  plugins: [dts()],
+  plugins: [
+    dts({
+      include: ['index.ts', 'src/**/*.ts'],
+    }),
+  ],
 });

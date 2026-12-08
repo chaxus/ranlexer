@@ -154,3 +154,75 @@ bundle.write();
 ## Meta
 
 [LICENSE (MIT)](/LICENSE)
+
+## WGSL (`ranlexer/wgsl` & `ranlexer/vite-wgsl`)
+
+Zero-dependency WGSL/WESL tokenizer, parser, struct layout reflector (W3C alignment/offset/size), token-based minifier, static linter, and Vite plugin.
+
+### `ranlexer/wgsl`
+
+```ts
+import {
+  generateWgslDts,
+  linkWesl,
+  lintWgsl,
+  minifyWgsl,
+  parseWgsl,
+  reflectWgsl,
+  tokenizeWgsl,
+} from 'ranlexer/wgsl';
+
+const linked = linkWesl({
+  rootModuleName: 'post/main',
+  weslSrc,
+  conditions: { HIGH: true },
+});
+const mod = parseWgsl(linked.code);
+const reflection = reflectWgsl(mod); // structs (byte offsets/sizes/align), @group/@binding, entryPoints
+const diagnostics = lintWgsl(mod); // no-reverse-smoothstep, no-struct-shadowing, no-duplicate-binding
+const minified = minifyWgsl(linked.code); // spec-compliant token minifier (handles nested /* /* */ */)
+const dts = generateWgslDts(reflection);
+```
+
+### `ranlexer/vite-wgsl`
+
+```ts
+// vite.config.ts
+import { defineConfig } from 'vite';
+import { wgslPlugin } from 'ranlexer/vite-wgsl';
+
+export default defineConfig({
+  plugins: [
+    wgslPlugin({
+      minify: 'build', // minify only in production build (default)
+      lint: 'error', // fail on reverse smoothstep, struct shadowing, duplicate bindings
+      dts: true, // emit adjacent <shader>.wgsl.d.ts with struct byte layouts & bindings
+    }),
+  ],
+});
+```
+
+```ts
+// In app code:
+import shaderCode, { structs, bindings, entryPoints } from './shader.wgsl';
+import shaderMeta from './shader.wgsl?reflect';
+```
+
+### Official `wesl-plugin` Extension (`ranlexerReflectExtension`)
+
+Use `ranlexer/wgsl`'s struct layout reflection, static linter, and optional minifier directly inside the official `wesl-plugin`:
+
+```ts
+import { defineConfig } from 'vite';
+import { staticBuildExtension } from 'wesl-plugin';
+import viteWesl from 'wesl-plugin/vite';
+import { ranlexerReflectExtension } from 'ranlexer/wgsl';
+
+export default defineConfig({
+  plugins: [
+    viteWesl({
+      extensions: [staticBuildExtension, ranlexerReflectExtension()],
+    }),
+  ],
+});
+```

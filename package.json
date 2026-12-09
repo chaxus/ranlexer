@@ -1,7 +1,8 @@
 {
   "name": "ranlexer",
   "version": "0.1.0",
-  "description": "Tiny JavaScript parser and generator",
+  "description": "Zero-dependency WGSL/WESL & JavaScript parser, static linter, W3C Table 15.4.1 struct reflector, and code generator",
+  "homepage": "https://chaxus.github.io/ranlexer/",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -28,6 +29,8 @@
   },
   "scripts": {
     "build": "tsc --noEmit && vite build",
+    "dev:playground": "vite --config vite.playground.config.ts",
+    "build:playground": "vite build --config vite.playground.config.ts",
     "test": "npm run format && vitest run",
     "lint": "sh ./bin/lint.sh",
     "clean": "sh ./bin/clean.sh",

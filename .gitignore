@@ -1,5 +1,6 @@
 node_modules
 dist
+dist-playground
 vite.config.ts.timestamp*
 config.ts.timestamp*
 .temp

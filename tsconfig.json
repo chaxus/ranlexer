@@ -1,6 +1,6 @@
 {
   "include": ["src", "test", "plugins", "**/*.ts"],
-  "exclude": ["node_modules", "dist"],
+  "exclude": ["node_modules", "dist", "dist-playground"],
   "compilerOptions": {
     "module": "ESNext",
     "esModuleInterop": true,

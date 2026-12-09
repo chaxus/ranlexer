@@ -8,6 +8,11 @@
       name="description"
       content="Interactive AST explorer, W3C Table 15.4.1 WGSL 16-byte struct layout visualizer, static linter, WESL conditional linker, and JS parser."
     />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111113'/%3E%3Cpath d='M10 10L6 16l4 6M22 10l4 6-4 6M18 8l-4 16' fill='none' stroke='%23ededef' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
@@ -38,10 +43,11 @@
       </div>
 
       <div class="controls">
-        <label class="preset-wrap">
-          <span class="sr-only">Preset example</span>
-          <select id="preset-select" class="select"></select>
-        </label>
+        <r-select
+          id="preset-select"
+          class="preset-select"
+          placeholder="Select preset"
+        ></r-select>
         <r-button id="share-btn">Share</r-button>
         <r-theme-switch id="theme-switch"></r-theme-switch>
         <a
@@ -55,7 +61,7 @@
       </div>
     </header>
 
-    <main class="workspace">
+    <main class="workspace" id="workspace">
       <section class="pane pane-editor" aria-label="Source code editor">
         <div class="pane-head">
           <div class="pane-title-group">
@@ -77,6 +83,15 @@
           ></textarea>
         </div>
       </section>
+
+      <div
+        id="resizer"
+        class="resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize editor and output panes"
+        title="Drag to resize · Double-click to reset"
+      ></div>
 
       <section class="pane pane-output" aria-label="Analysis output">
         <div class="pane-head pane-head-tabs">

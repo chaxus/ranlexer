@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -14,6 +14,46 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111113'/%3E%3Cpath d='M10 10L6 16l4 6M22 10l4 6-4 6M18 8l-4 16' fill='none' stroke='%23ededef' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
     />
     <link rel="stylesheet" href="./style.css" />
+    <script>
+      if (
+        !navigator.webdriver &&
+        location.hostname === 'chaxus.github.io' &&
+        !(
+          navigator.globalPrivacyControl ||
+          navigator.doNotTrack === '1' ||
+          window.doNotTrack === '1'
+        )
+      ) {
+        window.dataLayer = window.dataLayer || [];
+        function gtag() {
+          dataLayer.push(arguments);
+        }
+        gtag('js', new Date());
+        gtag('config', 'G-0MPS5WH1C0', {
+          anonymize_ip: true,
+          allow_google_signals: false,
+          allow_ad_personalization_signals: false,
+        });
+        window.addEventListener(
+          'load',
+          function () {
+            var loadGa = function () {
+              var s = document.createElement('script');
+              s.async = true;
+              s.src =
+                'https://www.googletagmanager.com/gtag/js?id=G-0MPS5WH1C0';
+              document.head.appendChild(s);
+            };
+            if ('requestIdleCallback' in window) {
+              requestIdleCallback(loadGa, { timeout: 2000 });
+            } else {
+              setTimeout(loadGa, 1200);
+            }
+          },
+          { once: true },
+        );
+      }
+    </script>
   </head>
   <body>
     <header class="topbar">

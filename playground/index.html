@@ -6,7 +6,7 @@
     <title>ranlexer — WGSL / WESL &amp; JavaScript AST Explorer</title>
     <meta
       name="description"
-      content="Interactive zero-dependency AST explorer, W3C Table 15.4.1 WGSL 16-byte struct layout visualizer, static linter, WESL conditional linker, and JS parser."
+      content="Interactive AST explorer, W3C Table 15.4.1 WGSL 16-byte struct layout visualizer, static linter, WESL conditional linker, and JS parser."
     />
     <link rel="stylesheet" href="./style.css" />
   </head>
@@ -42,29 +42,26 @@
           <span class="sr-only">Preset example</span>
           <select id="preset-select" class="select"></select>
         </label>
-        <button type="button" id="share-btn" class="btn">Share</button>
-        <button
-          type="button"
-          id="theme-btn"
-          class="btn"
-          aria-label="Toggle theme"
-        >
-          Dark
-        </button>
+        <r-button id="share-btn">Share</r-button>
+        <r-theme-switch id="theme-switch"></r-theme-switch>
         <a
-          class="btn"
+          class="gh-link"
           href="https://github.com/chaxus/ranlexer"
           target="_blank"
           rel="noopener"
-          >GitHub ↗</a
         >
+          <r-button>GitHub ↗</r-button>
+        </a>
       </div>
     </header>
 
     <main class="workspace">
       <section class="pane pane-editor" aria-label="Source code editor">
         <div class="pane-head">
-          <span class="pane-title" id="editor-label">main.wesl</span>
+          <div class="pane-title-group">
+            <r-state-dot id="parse-dot" state="idle"></r-state-dot>
+            <span class="pane-title" id="editor-label">main.wesl</span>
+          </div>
           <span class="pane-meta" id="parse-stats">0.0 ms</span>
         </div>
         <div class="editor-shell">
@@ -84,9 +81,7 @@
       <section class="pane pane-output" aria-label="Analysis output">
         <div class="pane-head pane-head-tabs">
           <div class="tabs" id="output-tabs" role="tablist"></div>
-          <button type="button" id="copy-out-btn" class="btn btn-sm" hidden>
-            Copy
-          </button>
+          <r-button id="copy-out-btn" class="copy-btn" hidden>Copy</r-button>
         </div>
         <div class="output-body" id="output-body"></div>
       </section>

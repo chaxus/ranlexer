@@ -1,3 +1,11 @@
+import 'ranui/style';
+import 'ranui/button';
+import 'ranui/checkbox';
+import 'ranui/state-dot';
+import 'ranui/theme-switch';
+import message from 'ranui/message';
+import { initTheme } from 'ranui/theme';
+import { base64UrlToBytes, bytesToBase64Url, debounce } from 'ranuts/utils';
 import { generate } from '../src/generate';
 import { parse, tokenize } from '../src/parser';
 import {
@@ -12,18 +20,20 @@ import {
 } from '../src/wgsl/index';
 import { type LangMode, PRESETS } from './presets';
 
+initTheme();
+
 const editor = document.getElementById('editor') as HTMLTextAreaElement;
 const gutter = document.getElementById('gutter') as HTMLPreElement;
 const editorLabel = document.getElementById('editor-label') as HTMLSpanElement;
 const parseStats = document.getElementById('parse-stats') as HTMLSpanElement;
+const parseDot = document.getElementById('parse-dot') as HTMLElement;
 const presetSelect = document.getElementById(
   'preset-select',
 ) as HTMLSelectElement;
 const outputTabs = document.getElementById('output-tabs') as HTMLDivElement;
 const outputBody = document.getElementById('output-body') as HTMLDivElement;
-const copyOutBtn = document.getElementById('copy-out-btn') as HTMLButtonElement;
-const shareBtn = document.getElementById('share-btn') as HTMLButtonElement;
-const themeBtn = document.getElementById('theme-btn') as HTMLButtonElement;
+const copyOutBtn = document.getElementById('copy-out-btn') as HTMLElement;
+const shareBtn = document.getElementById('share-btn') as HTMLElement;
 const langButtons = [
   ...document.querySelectorAll<HTMLButtonElement>('[data-lang]'),
 ];
@@ -280,6 +290,7 @@ const run = (): void => {
       const diags = lintWgsl(mod);
       const refl = reflectWgsl(mod);
       const elapsed = performance.now() - t0;
+      parseDot.setAttribute('state', diags.length > 0 ? 'waiting' : 'running');
       parseStats.textContent = `${elapsed.toFixed(2)} ms · ${
         mod.tokens.length
       } tokens · ${mod.declarations.length} decls`;
@@ -325,12 +336,12 @@ const run = (): void => {
         lastCopyable = dts;
         copyOutBtn.hidden = false;
         const dtsCard = el('div', 'card');
-        dtsCard.append(el('div', 'card-head', undefined));
-        dtsCard.firstElementChild!.append(
+        const dtsHead = el('div', 'card-head');
+        dtsHead.append(
           el('span', 'card-title', 'Generated TypeScript Layout (.d.ts)'),
           el('span', 'card-meta', 'W3C Table 15.4.1'),
         );
-        dtsCard.append(el('pre', 'code-block', dts));
+        dtsCard.append(dtsHead, el('pre', 'code-block', dts));
         outputBody.append(dtsCard);
       } else if (activeTab === 'lint') {
         if (diags.length === 0) {
@@ -378,16 +389,17 @@ const run = (): void => {
           bar.append(el('span', 'pane-meta', 'WESL @if flags:'));
           for (const name of condNames) {
             if (!(name in weslConditions)) weslConditions[name] = true;
-            const lbl = el('label', 'cond-item');
-            const cb = document.createElement('input');
-            cb.type = 'checkbox';
-            cb.checked = weslConditions[name];
-            cb.addEventListener('change', () => {
-              weslConditions[name] = cb.checked;
+            const item = el('div', 'cond-item');
+            const cb = document.createElement('r-checkbox');
+            if (weslConditions[name]) cb.setAttribute('checked', 'true');
+            cb.textContent = name;
+            cb.addEventListener('change', (ev) => {
+              const detail = (ev as CustomEvent<{ checked: boolean }>).detail;
+              weslConditions[name] = Boolean(detail?.checked);
               run();
             });
-            lbl.append(cb, name);
-            bar.append(lbl);
+            item.append(cb);
+            bar.append(item);
           }
           outputBody.append(bar);
         }
@@ -433,6 +445,7 @@ const run = (): void => {
         outputBody.append(minCard);
       }
     } catch (err) {
+      parseDot.setAttribute('state', 'error');
       renderTabs(0);
       outputBody.append(
         el(
@@ -450,6 +463,7 @@ const run = (): void => {
     const tokens = tokenize(src);
     const ast = parse(src);
     const elapsed = performance.now() - t0;
+    parseDot.setAttribute('state', 'running');
     parseStats.textContent = `${elapsed.toFixed(2)} ms · ${
       tokens.length
     } tokens`;
@@ -482,6 +496,7 @@ const run = (): void => {
       outputBody.append(card);
     }
   } catch (err) {
+    parseDot.setAttribute('state', 'error');
     renderTabs(0);
     outputBody.append(
       el('div', 'err-banner', String(err instanceof Error ? err.message : err)),
@@ -516,9 +531,7 @@ const loadPreset = (id: string): void => {
 
 const encodeState = (): string => {
   const bytes = new TextEncoder().encode(editor.value);
-  let bin = '';
-  for (const b of bytes) bin += String.fromCharCode(b);
-  return `#lang=${lang}&tab=${activeTab}&code=${encodeURIComponent(btoa(bin))}`;
+  return `#lang=${lang}&tab=${activeTab}&code=${bytesToBase64Url(bytes)}`;
 };
 
 const tryRestoreFromHash = (): boolean => {
@@ -528,8 +541,8 @@ const tryRestoreFromHash = (): boolean => {
   const codeB64 = params.get('code');
   if (!codeB64) return false;
   try {
-    const bin = atob(decodeURIComponent(codeB64));
-    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const bytes = base64UrlToBytes(codeB64);
+    if (!bytes) return false;
     lang = params.get('lang') === 'js' ? 'js' : 'wgsl';
     activeTab = params.get('tab') || (lang === 'wgsl' ? 'layout' : 'ast');
     editorLabel.textContent = lang === 'wgsl' ? 'shared.wesl' : 'shared.js';
@@ -546,8 +559,13 @@ const tryRestoreFromHash = (): boolean => {
   }
 };
 
+const debouncedRun = debounce(run, 60);
+
 // Event wiring
-editor.addEventListener('input', run);
+editor.addEventListener('input', () => {
+  syncGutter();
+  debouncedRun();
+});
 editor.addEventListener('scroll', () => {
   gutter.scrollTop = editor.scrollTop;
 });
@@ -576,10 +594,7 @@ for (const b of langButtons) {
 copyOutBtn.addEventListener('click', () => {
   if (!lastCopyable) return;
   void navigator.clipboard.writeText(lastCopyable).then(() => {
-    copyOutBtn.textContent = 'Copied';
-    setTimeout(() => {
-      copyOutBtn.textContent = 'Copy';
-    }, 1200);
+    message?.success('Copied to clipboard');
   });
 });
 
@@ -587,25 +602,8 @@ shareBtn.addEventListener('click', () => {
   const hash = encodeState();
   history.replaceState(null, '', hash);
   void navigator.clipboard.writeText(location.href).then(() => {
-    shareBtn.textContent = 'Link copied';
-    setTimeout(() => {
-      shareBtn.textContent = 'Share';
-    }, 1400);
+    message?.success('Share link copied to clipboard');
   });
-});
-
-const applyTheme = (theme: 'light' | 'dark'): void => {
-  document.documentElement.dataset.theme = theme;
-  themeBtn.textContent = theme === 'dark' ? 'Light' : 'Dark';
-};
-const initialTheme = matchMedia('(prefers-color-scheme: dark)').matches
-  ? 'dark'
-  : 'light';
-applyTheme(initialTheme);
-themeBtn.addEventListener('click', () => {
-  applyTheme(
-    document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark',
-  );
 });
 
 syncPresets();

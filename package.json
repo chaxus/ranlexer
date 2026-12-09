@@ -28,7 +28,7 @@
     "url": "git+https://github.com/chaxus/ranlexer"
   },
   "scripts": {
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && tsc -p tsconfig.build.json",
     "dev:playground": "vite --config vite.playground.config.ts",
     "build:playground": "vite build --config vite.playground.config.ts",
     "test": "npm run format && vitest run",
@@ -78,9 +78,8 @@
     "prettier": "^3.10.2",
     "ranui": "^1.0.1",
     "ranuts": "^0.5.8",
-    "typescript": "^5.9.3",
+    "typescript": "^7.0.2",
     "vite": "^8.4.2",
-    "vite-plugin-dts": "^5.1.2",
     "vitest": "^5.1.2"
   }
 }

@@ -1,0 +1,28 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "import", "oxc"],
+  "categories": {
+    "correctness": "error"
+  },
+  "ignorePatterns": ["dist", "dist-playground", "node_modules"],
+  "rules": {
+    "eqeqeq": ["warn", "always", { "null": "never" }],
+    "no-debugger": "error",
+    "no-unused-vars": "off",
+    "typescript/consistent-type-imports": [
+      "error",
+      { "prefer": "type-imports" }
+    ],
+    "typescript/no-explicit-any": "off",
+    "import/no-duplicates": "error"
+  },
+  "overrides": [
+    {
+      "files": ["src/**"],
+      "rules": {
+        "no-empty": "off",
+        "no-constant-condition": "off"
+      }
+    }
+  ]
+}

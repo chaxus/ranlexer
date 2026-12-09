@@ -195,7 +195,7 @@ bundle.write();
 
 - **[WebGPU in Practice: Architecture, WGSL Engineering, and Shipping the Cordon Browser FPS](https://chaxus.com/notes/cordon/)** ([中文版](https://chaxus.com/cn/notes/cordon/)) — how `ranlexer/wgsl` locks CPU/GPU struct byte layouts in [cordon](https://cordon.chaxus.com/)
 - **[Building a JavaScript Parser in TypeScript](https://chaxus.com/notes/js-parser/)** ([中文版](https://chaxus.com/cn/notes/js-parser/)) — tokenizer, recursive-descent AST, and codegen design
-- Playground UI built with **[ranui](https://ran.chaxus.com/)** and **[ranuts](https://github.com/chaxus/ran)** — browse all projects at **[chaxus.com/projects](https://chaxus.com/projects/)**
+- Playground UI built with **[ranui](https://ran.chaxus.com/)** and **[ranuts](https://github.com/chaxus/ran)** — more projects and essays at **[chaxus.com](https://chaxus.com/)**
 
 ## Meta
 

@@ -41,7 +41,7 @@ fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   {
     id: 'wgsl-lint',
     lang: 'wgsl',
-    label: 'WGSL: Lint Footguns (smoothstep & bindings)',
+    label: 'WGSL: Lint Footguns (smoothstep / bindings)',
     file: 'lint-demo.wgsl',
     defaultTab: 'lint',
     code: `struct Frame {
@@ -65,7 +65,7 @@ fn fs_main(@location(0) dist: f32) -> @location(0) vec4f {
   {
     id: 'wgsl-wesl',
     lang: 'wgsl',
-    label: 'WESL: @if Conditional Compilation & DCE',
+    label: 'WESL: @if Conditional + DCE',
     file: 'post.wesl',
     defaultTab: 'wesl',
     code: `struct PostUniform {
@@ -96,7 +96,7 @@ fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   {
     id: 'js-ast',
     lang: 'js',
-    label: 'JS: Expression & Function AST',
+    label: 'JS: Expression + Function AST',
     file: 'example.js',
     defaultTab: 'ast',
     code: `function clamp(x, lo, hi) {

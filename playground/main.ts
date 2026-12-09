@@ -1,14 +1,21 @@
 import 'ranui/style';
 import 'ranui/button';
 import 'ranui/checkbox';
+import 'ranui/select';
 import 'ranui/state-dot';
 import 'ranui/theme-switch';
 import message from 'ranui/message';
 import { initTheme } from 'ranui/theme';
-import { base64UrlToBytes, bytesToBase64Url, debounce } from 'ranuts/utils';
+import {
+  base64UrlToBytes,
+  bytesToBase64Url,
+  clamp,
+  debounce,
+} from 'ranuts/utils';
 import { generate } from '../src/generate';
 import { parse, tokenize } from '../src/parser';
 import {
+  type WgslStructDecl,
   type WgslStructLayout,
   generateWgslDts,
   linkWesl,
@@ -22,14 +29,14 @@ import { type LangMode, PRESETS } from './presets';
 
 initTheme();
 
+const workspace = document.getElementById('workspace') as HTMLElement;
+const resizer = document.getElementById('resizer') as HTMLDivElement;
 const editor = document.getElementById('editor') as HTMLTextAreaElement;
 const gutter = document.getElementById('gutter') as HTMLPreElement;
 const editorLabel = document.getElementById('editor-label') as HTMLSpanElement;
 const parseStats = document.getElementById('parse-stats') as HTMLSpanElement;
 const parseDot = document.getElementById('parse-dot') as HTMLElement;
-const presetSelect = document.getElementById(
-  'preset-select',
-) as HTMLSelectElement;
+const presetSelect = document.getElementById('preset-select') as HTMLElement;
 const outputTabs = document.getElementById('output-tabs') as HTMLDivElement;
 const outputBody = document.getElementById('output-body') as HTMLDivElement;
 const copyOutBtn = document.getElementById('copy-out-btn') as HTMLElement;
@@ -75,14 +82,39 @@ const syncGutter = (): void => {
   gutter.textContent = lines.join('\n');
 };
 
+const selectRange = (start: number, end: number): void => {
+  const len = editor.value.length;
+  const s = clamp(start, 0, len);
+  const e = clamp(Math.max(end, s), 0, len);
+  editor.focus();
+  editor.setSelectionRange(s, e);
+  const lineIdx = editor.value.slice(0, s).split('\n').length - 1;
+  const lineHeight = parseFloat(getComputedStyle(editor).lineHeight) || 20.8;
+  const targetTop = Math.max(0, lineIdx * lineHeight - editor.clientHeight / 3);
+  editor.scrollTop = targetTop;
+  gutter.scrollTop = targetTop;
+};
+
 const jumpToLine = (line: number): void => {
   const parts = editor.value.split('\n');
   let offset = 0;
   for (let i = 0; i < Math.min(line - 1, parts.length); i++) {
     offset += parts[i].length + 1;
   }
-  editor.focus();
-  editor.setSelectionRange(offset, offset + (parts[line - 1]?.length ?? 0));
+  selectRange(offset, offset + (parts[line - 1]?.length ?? 0));
+};
+
+const extractSpan = (
+  obj: Record<string, unknown>,
+): { start: number; end: number } | null => {
+  if (typeof obj.start === 'number' && typeof obj.end === 'number') {
+    return { start: obj.start, end: obj.end };
+  }
+  const span = obj.span as Record<string, unknown> | undefined;
+  if (span && typeof span.start === 'number' && typeof span.end === 'number') {
+    return { start: span.start, end: span.end };
+  }
+  return null;
 };
 
 const renderAstNode = (
@@ -137,6 +169,20 @@ const renderAstNode = (
   summary.append(
     el('span', 'ast-kind', `${tag}${nameHint} {${entries.length}}`),
   );
+
+  const range = extractSpan(obj);
+  if (range && range.end > range.start) {
+    const btn = el('button', 'ast-span', `${range.start}..${range.end}`);
+    btn.type = 'button';
+    btn.title = 'Highlight in source editor';
+    btn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      selectRange(range.start, range.end);
+    });
+    summary.append(btn);
+  }
+
   details.append(summary);
   for (const [k, v] of entries) {
     details.append(renderAstNode(k, v, depth + 1));
@@ -151,13 +197,90 @@ interface Segment {
   label: string;
   typeText?: string;
   colorIdx: number;
+  srcSpan?: { start: number; end: number };
 }
 
-const renderStructRuler = (layout: WgslStructLayout): HTMLElement => {
+const renderStructRuler = (
+  layout: WgslStructLayout,
+  decl?: WgslStructDecl,
+): HTMLElement => {
+  const memberSpans = new Map<string, { start: number; end: number }>();
+  if (decl) {
+    for (const m of decl.members) {
+      memberSpans.set(m.name, { start: m.span.start, end: m.span.end });
+    }
+  }
+
+  const segs: Segment[] = [];
+  let cursor = 0;
+  let holeCount = 0;
+  let wastedBytes = 0;
+
+  layout.fields.forEach((f, idx) => {
+    if (f.offset > cursor) {
+      const gap = f.offset - cursor;
+      holeCount++;
+      wastedBytes += gap;
+      segs.push({
+        start: cursor,
+        end: f.offset,
+        kind: 'hole',
+        label: `pad ${gap} B`,
+        colorIdx: 0,
+      });
+    }
+    segs.push({
+      start: f.offset,
+      end: f.offset + f.size,
+      kind: 'field',
+      label: f.name,
+      typeText: `${f.type} (${f.size} B)`,
+      colorIdx: idx % 3,
+      srcSpan: memberSpans.get(f.name),
+    });
+    cursor = f.offset + f.size;
+  });
+
+  if (layout.size > cursor) {
+    const tail = layout.size - cursor;
+    holeCount++;
+    wastedBytes += tail;
+    segs.push({
+      start: cursor,
+      end: layout.size,
+      kind: 'hole',
+      label: `tail pad ${tail} B`,
+      colorIdx: 0,
+    });
+  }
+
   const card = el('div', 'card');
   const head = el('div', 'card-head');
+  const titleGroup = el('div', 'card-title-group');
+  const title = el(
+    'span',
+    decl ? 'card-title is-clickable' : 'card-title',
+    `struct ${layout.name}`,
+  );
+  if (decl) {
+    title.title = 'Click to highlight struct in editor';
+    title.addEventListener('click', () =>
+      selectRange(decl.span.start, decl.span.end),
+    );
+  }
+  const holePill = el(
+    'span',
+    wastedBytes > 0 ? 'pill pill-danger' : 'pill pill-ok',
+    wastedBytes > 0
+      ? `${holeCount} ${
+          holeCount === 1 ? 'hole' : 'holes'
+        } · ${wastedBytes} B pad`
+      : '0 holes · packed',
+  );
+  titleGroup.append(title, holePill);
+
   head.append(
-    el('span', 'card-title', `struct ${layout.name}`),
+    titleGroup,
     el(
       'span',
       'card-meta',
@@ -170,38 +293,6 @@ const renderStructRuler = (layout: WgslStructLayout): HTMLElement => {
   scale.append(el('span', '', 'off'));
   for (let b = 0; b < 16; b++) scale.append(el('span', '', String(b)));
   card.append(scale);
-
-  const segs: Segment[] = [];
-  let cursor = 0;
-  layout.fields.forEach((f, idx) => {
-    if (f.offset > cursor) {
-      segs.push({
-        start: cursor,
-        end: f.offset,
-        kind: 'hole',
-        label: `pad ${f.offset - cursor} B`,
-        colorIdx: 0,
-      });
-    }
-    segs.push({
-      start: f.offset,
-      end: f.offset + f.size,
-      kind: 'field',
-      label: f.name,
-      typeText: `${f.type} (${f.size} B)`,
-      colorIdx: idx % 3,
-    });
-    cursor = f.offset + f.size;
-  });
-  if (layout.size > cursor) {
-    segs.push({
-      start: cursor,
-      end: layout.size,
-      kind: 'hole',
-      label: `tail pad ${layout.size - cursor} B`,
-      colorIdx: 0,
-    });
-  }
 
   const totalRows = Math.max(1, Math.ceil(layout.size / 16));
   for (let r = 0; r < totalRows; r++) {
@@ -216,11 +307,14 @@ const renderStructRuler = (layout: WgslStructLayout): HTMLElement => {
       if (s >= e) continue;
       const colStart = s - rowStart + 2;
       const colSpan = e - s;
+      const clickable = Boolean(seg.srcSpan);
       const cell = el(
         'div',
         seg.kind === 'hole'
           ? 'mem-cell mem-hole'
-          : `mem-cell mem-field c${seg.colorIdx}`,
+          : `mem-cell mem-field c${seg.colorIdx}${
+              clickable ? ' is-clickable' : ''
+            }`,
       );
       cell.style.gridColumn = `${colStart} / span ${colSpan}`;
       cell.title =
@@ -228,10 +322,14 @@ const renderStructRuler = (layout: WgslStructLayout): HTMLElement => {
           ? `Implicit padding: bytes ${seg.start}..${seg.end} (${
               seg.end - seg.start
             } B)`
-          : `${seg.label}: ${seg.typeText} @ offset ${seg.start}`;
+          : `${seg.label}: ${seg.typeText} @ offset ${seg.start} (click to highlight)`;
       cell.textContent = seg.label;
       if (seg.typeText && colSpan >= 6) {
         cell.append(el('span', 'mem-type', seg.typeText));
+      }
+      if (seg.srcSpan) {
+        const span = seg.srcSpan;
+        cell.addEventListener('click', () => selectRange(span.start, span.end));
       }
       row.append(cell);
     }
@@ -297,6 +395,10 @@ const run = (): void => {
       renderTabs(diags.length);
 
       if (activeTab === 'layout') {
+        const structDecls = new Map<string, WgslStructDecl>();
+        for (const decl of mod.declarations) {
+          if (decl.kind === 'struct') structDecls.set(decl.name, decl);
+        }
         const structs = Object.values(refl.structs);
         if (structs.length === 0) {
           outputBody.append(
@@ -307,7 +409,9 @@ const run = (): void => {
             ),
           );
         } else {
-          for (const s of structs) outputBody.append(renderStructRuler(s));
+          for (const s of structs) {
+            outputBody.append(renderStructRuler(s, structDecls.get(s.name)));
+          }
         }
 
         if (refl.bindings.length > 0 || refl.entryPoints.length > 0) {
@@ -376,9 +480,10 @@ const run = (): void => {
         const tokens = tokenizeWgsl(src, { includeComments: true });
         const chips = el('div', 'chips');
         for (const tok of tokens) {
-          const c = el('span', 'chip');
-          c.title = `line ${tok.line}:${tok.column}`;
+          const c = el('span', 'chip is-clickable');
+          c.title = `line ${tok.line}:${tok.column} (${tok.start}..${tok.end})`;
           c.append(el('span', 'chip-kind', tok.kind), tok.value || 'EOF');
+          c.addEventListener('click', () => selectRange(tok.start, tok.end));
           chips.append(c);
         }
         outputBody.append(chips);
@@ -476,11 +581,13 @@ const run = (): void => {
     } else if (activeTab === 'tokens') {
       const chips = el('div', 'chips');
       for (const tok of tokens) {
-        const c = el('span', 'chip');
+        const c = el('span', 'chip is-clickable');
+        c.title = `${tok.start}..${tok.end}`;
         c.append(
           el('span', 'chip-kind', String(tok.type)),
           String(tok.value ?? ''),
         );
+        c.addEventListener('click', () => selectRange(tok.start, tok.end));
         chips.append(c);
       }
       outputBody.append(chips);
@@ -507,8 +614,9 @@ const run = (): void => {
 const syncPresets = (): void => {
   presetSelect.innerHTML = '';
   for (const p of PRESETS) {
-    const opt = document.createElement('option');
-    opt.value = p.id;
+    const opt = document.createElement('r-option');
+    opt.setAttribute('value', p.id);
+    opt.setAttribute('label', p.label);
     opt.textContent = p.label;
     presetSelect.append(opt);
   }
@@ -518,7 +626,7 @@ const loadPreset = (id: string): void => {
   const p = PRESETS.find((x) => x.id === id) ?? PRESETS[0];
   lang = p.lang;
   activeTab = p.defaultTab ?? (lang === 'wgsl' ? 'layout' : 'ast');
-  presetSelect.value = p.id;
+  presetSelect.setAttribute('value', p.id);
   editorLabel.textContent = p.file;
   editor.value = p.code;
   for (const b of langButtons) {
@@ -532,6 +640,14 @@ const loadPreset = (id: string): void => {
 const encodeState = (): string => {
   const bytes = new TextEncoder().encode(editor.value);
   return `#lang=${lang}&tab=${activeTab}&code=${bytesToBase64Url(bytes)}`;
+};
+
+const shareCurrentState = (): void => {
+  const hash = encodeState();
+  history.replaceState(null, '', hash);
+  void navigator.clipboard.writeText(location.href).then(() => {
+    message?.success('Share link copied to clipboard');
+  });
 };
 
 const tryRestoreFromHash = (): boolean => {
@@ -561,6 +677,30 @@ const tryRestoreFromHash = (): boolean => {
 
 const debouncedRun = debounce(run, 60);
 
+// Resizable desktop split pane
+let dragging = false;
+resizer.addEventListener('pointerdown', (e) => {
+  dragging = true;
+  document.body.classList.add('is-resizing');
+  resizer.setPointerCapture(e.pointerId);
+});
+resizer.addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  const rect = workspace.getBoundingClientRect();
+  const pct = clamp(((e.clientX - rect.left) / rect.width) * 100, 25, 75);
+  workspace.style.setProperty('--split-left', `${pct.toFixed(2)}%`);
+});
+const stopDrag = (): void => {
+  if (!dragging) return;
+  dragging = false;
+  document.body.classList.remove('is-resizing');
+};
+resizer.addEventListener('pointerup', stopDrag);
+resizer.addEventListener('pointercancel', stopDrag);
+resizer.addEventListener('dblclick', () => {
+  workspace.style.removeProperty('--split-left');
+});
+
 // Event wiring
 editor.addEventListener('input', () => {
   syncGutter();
@@ -580,7 +720,17 @@ editor.addEventListener('keydown', (e) => {
   }
 });
 
-presetSelect.addEventListener('change', () => loadPreset(presetSelect.value));
+window.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    shareCurrentState();
+  }
+});
+
+presetSelect.addEventListener('change', (ev) => {
+  const detail = (ev as CustomEvent<{ value?: string }>).detail;
+  if (detail?.value) loadPreset(detail.value);
+});
 
 for (const b of langButtons) {
   b.addEventListener('click', () => {
@@ -598,13 +748,7 @@ copyOutBtn.addEventListener('click', () => {
   });
 });
 
-shareBtn.addEventListener('click', () => {
-  const hash = encodeState();
-  history.replaceState(null, '', hash);
-  void navigator.clipboard.writeText(location.href).then(() => {
-    message?.success('Share link copied to clipboard');
-  });
-});
+shareBtn.addEventListener('click', shareCurrentState);
 
 syncPresets();
 if (!tryRestoreFromHash()) loadPreset(PRESETS[0].id);

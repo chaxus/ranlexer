@@ -82,6 +82,8 @@
     "eslint-plugin-node": "^11.1.0",
     "eslint-plugin-regexp": "^2.2.0",
     "prettier": "^2.8.8",
+    "ranui": "^1.0.1",
+    "ranuts": "^0.5.8",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",
     "vite-plugin-dts": "^4.5.4",

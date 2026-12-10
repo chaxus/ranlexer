@@ -1,0 +1,17 @@
+# ranlexer
+
+> Zero-dependency WGSL/WESL and JavaScript parser, W3C Table 15.4.1 16-byte struct layout reflector, static shader linter, WESL conditional compiler, and interactive online AST explorer.
+
+- Live Playground: https://lexer.chaxus.com/
+- Source Code: https://github.com/chaxus/ranlexer
+- npm Package: https://www.npmjs.com/package/ranlexer
+- Author: chaxus (https://chaxus.com/)
+- Architecture Essay: https://chaxus.com/notes/js-parser/
+- Related WebGPU Project: Cordon (https://cordon.chaxus.com/)
+
+## Core Capabilities
+
+- **WGSL / WESL Parser & Linter (`ranlexer/wgsl`)**: Tokenizes and parses WebGPU Shading Language and WESL extensions with static diagnostics and unused-binding checks.
+- **16-Byte Struct Layout Reflection**: Computes uniform/storage buffer byte offsets, alignment, and stride strictly per W3C WGSL Table 15.4.1.
+- **Vite WGSL Plugin (`ranlexer/vite-wgsl`)**: Build-time conditional compilation and shader validation for WebGPU projects.
+- **JavaScript Parser & Generator (`ranlexer`)**: Lightweight JS tokenizer, AST parser, and code generator with zero runtime dependencies.

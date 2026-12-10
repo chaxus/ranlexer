@@ -8,6 +8,35 @@
       name="description"
       content="Interactive AST explorer, W3C Table 15.4.1 WGSL 16-byte struct layout visualizer, static linter, WESL conditional linker, and JS parser."
     />
+    <link rel="canonical" href="https://lexer.chaxus.com/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://lexer.chaxus.com/" />
+    <meta
+      property="og:title"
+      content="ranlexer — WGSL / WESL &amp; JavaScript AST Explorer"
+    />
+    <meta
+      property="og:description"
+      content="Interactive AST explorer, W3C Table 15.4.1 WGSL 16-byte struct layout visualizer, static linter, WESL conditional linker, and JS parser."
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "ranlexer",
+        "url": "https://lexer.chaxus.com/",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Any",
+        "description": "Zero-dependency WGSL/WESL and JavaScript parser, W3C Table 15.4.1 16-byte struct layout visualizer, static shader linter, and interactive AST explorer.",
+        "author": {
+          "@type": "Person",
+          "name": "chaxus",
+          "url": "https://chaxus.com/"
+        },
+        "codeRepository": "https://github.com/chaxus/ranlexer",
+        "license": "https://opensource.org/licenses/MIT"
+      }
+    </script>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -17,7 +46,7 @@
     <script>
       if (
         !navigator.webdriver &&
-        location.hostname === 'chaxus.github.io' &&
+        /(^|\.)chaxus\.com$/i.test(location.hostname) &&
         !(
           navigator.globalPrivacyControl ||
           navigator.doNotTrack === '1' ||

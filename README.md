@@ -7,12 +7,12 @@ Zero-dependency WGSL/WESL & JavaScript parser, W3C Table 15.4.1 struct layout re
 <a href="https://github.com/chaxus/ranlexer/actions"><img src="https://img.shields.io/github/actions/workflow/status/chaxus/ranlexer/main.yml" alt="Build Status"></a>
 <a href="https://npmjs.com/package/ranlexer"><img src="https://img.shields.io/npm/v/ranlexer.svg" alt="npm version"></a>
 <a href="https://npmjs.com/package/ranlexer"><img src="https://img.shields.io/npm/dt/ranlexer.svg" alt="npm downloads"></a>
-<a href="https://chaxus.github.io/ranlexer/"><img src="https://img.shields.io/badge/playground-live-111113.svg" alt="Live Playground"></a>
+<a href="https://lexer.chaxus.com/"><img src="https://img.shields.io/badge/playground-live-111113.svg" alt="Live Playground"></a>
 <img src="https://img.shields.io/badge/module%20formats-esm%2C%20cjs-green.svg" alt="module formats: esm, cjs">
 
 ## Interactive Playground
 
-Try WGSL/WESL & JavaScript parsing directly in the browser: **[chaxus.github.io/ranlexer](https://chaxus.github.io/ranlexer/)**
+Try WGSL/WESL & JavaScript parsing directly in the browser: **[chaxus.github.io/ranlexer](https://lexer.chaxus.com/)**
 
 - **WGSL 16-Byte Alignment Ruler**: visualize W3C Table 15.4.1 field offsets, implicit padding holes, and generated `.d.ts`
 - **Static Shader Linter**: inspect reverse `smoothstep`, struct shadowing, and duplicate `@group/@binding` diagnostics with source jump

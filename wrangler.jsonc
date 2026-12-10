@@ -1,0 +1,9 @@
+{
+  "name": "ranlexer",
+  "compatibility_date": "2026-10-01",
+  "assets": {
+    "directory": "./dist-playground",
+    "not_found_handling": "single-page-application",
+  },
+  "routes": [{ "pattern": "lexer.chaxus.com", "custom_domain": true }],
+}

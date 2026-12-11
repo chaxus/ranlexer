@@ -1,5 +1,6 @@
 import type {
   TsBlockStatement,
+  TsClassDeclaration,
   TsEnumDeclaration,
   TsExportAllDeclaration,
   TsExportDefaultDeclaration,
@@ -13,6 +14,8 @@ import type {
   TsProgram,
   TsPropertySignature,
   TsStatement,
+  TsSwitchStatement,
+  TsTryStatement,
   TsTypeAliasDeclaration,
   TsTypeNode,
   TsTypeParameterDeclaration,
@@ -80,6 +83,9 @@ class TsCodegen {
       case 'FunctionDeclaration':
         this.emitFnDecl(stmt);
         return;
+      case 'ClassDeclaration':
+        this.emitClass(stmt);
+        return;
       case 'TSInterfaceDeclaration':
         if (this.strip) return;
         this.emitInterface(stmt);
@@ -98,6 +104,24 @@ class TsCodegen {
             ? `return ${this.printExpr(stmt.argument)};`
             : 'return;',
         );
+        return;
+      case 'ThrowStatement':
+        this.emitLeadingComment(stmt);
+        this.pushLine(`throw ${this.printExpr(stmt.argument)};`);
+        return;
+      case 'BreakStatement':
+        this.emitLeadingComment(stmt);
+        this.pushLine('break;');
+        return;
+      case 'ContinueStatement':
+        this.emitLeadingComment(stmt);
+        this.pushLine('continue;');
+        return;
+      case 'SwitchStatement':
+        this.emitSwitch(stmt);
+        return;
+      case 'TryStatement':
+        this.emitTry(stmt);
         return;
       case 'IfStatement': {
         this.emitLeadingComment(stmt);
@@ -431,6 +455,99 @@ class TsCodegen {
     this.pushLine('{');
     this.depth++;
     for (const s of node.body) this.emitStatement(s);
+    this.depth--;
+    this.pushLine('}');
+  }
+
+  private emitSwitch(node: TsSwitchStatement): void {
+    this.emitLeadingComment(node);
+    this.pushLine(`switch (${this.printExpr(node.discriminant)}) {`);
+    this.depth++;
+    for (const c of node.cases) {
+      this.pushLine(c.test ? `case ${this.printExpr(c.test)}:` : 'default:');
+      this.depth++;
+      for (const s of c.consequent) this.emitStatement(s);
+      this.depth--;
+    }
+    this.depth--;
+    this.pushLine('}');
+  }
+
+  private emitTry(node: TsTryStatement): void {
+    this.emitLeadingComment(node);
+    this.pushLine('try {');
+    this.depth++;
+    for (const s of node.block.body) this.emitStatement(s);
+    this.depth--;
+    if (node.handler) {
+      const paramStr = node.handler.param
+        ? ` (${node.handler.param.name}${
+            !this.strip && node.handler.param.typeAnnotation
+              ? `: ${this.printType(node.handler.param.typeAnnotation.typeAnnotation)}`
+              : ''
+          })`
+        : '';
+      this.pushLine(`} catch${paramStr} {`);
+      this.depth++;
+      for (const s of node.handler.body.body) this.emitStatement(s);
+      this.depth--;
+    }
+    if (node.finalizer) {
+      this.pushLine('} finally {');
+      this.depth++;
+      for (const s of node.finalizer.body) this.emitStatement(s);
+      this.depth--;
+    }
+    this.pushLine('}');
+  }
+
+  private emitClass(node: TsClassDeclaration): void {
+    if (this.strip && node.declare) return;
+    this.emitLeadingComment(node);
+    const declPrefix = !this.strip && node.declare ? 'declare ' : '';
+    const name = node.id ? ` ${node.id.name}` : '';
+    const tParams =
+      !this.strip && node.typeParameters
+        ? this.printTypeParams(node.typeParameters)
+        : '';
+    const ext = node.superClass ? ` extends ${node.superClass.name}` : '';
+    const impl =
+      !this.strip && node.implements?.length
+        ? ` implements ${node.implements.map((i) => this.printType(i)).join(', ')}`
+        : '';
+    this.pushLine(`${declPrefix}class${name}${tParams}${ext}${impl} {`);
+    this.depth++;
+    for (const m of node.body) {
+      const acc = !this.strip && m.accessibility ? `${m.accessibility} ` : '';
+      const stat = m.static ? 'static ' : '';
+      const key = m.key.type === 'Literal' ? m.key.raw : m.key.name;
+      if (m.type === 'PropertyDefinition') {
+        const ro = !this.strip && m.readonly ? 'readonly ' : '';
+        const typeStr =
+          !this.strip && m.typeAnnotation
+            ? `: ${this.printType(m.typeAnnotation.typeAnnotation)}`
+            : '';
+        const val = m.value ? ` = ${this.printExpr(m.value)}` : '';
+        if (this.strip && !m.value) continue;
+        this.pushLine(`${acc}${stat}${ro}${key}${typeStr}${val};`);
+      } else {
+        const asyncPrefix = m.async ? 'async ' : '';
+        const kindPrefix =
+          m.kind === 'get' || m.kind === 'set' ? `${m.kind} ` : '';
+        const params = m.params.map((p) => this.printParam(p)).join(', ');
+        const ret =
+          !this.strip && m.returnType
+            ? `: ${this.printType(m.returnType.typeAnnotation)}`
+            : '';
+        this.pushLine(
+          `${acc}${stat}${asyncPrefix}${kindPrefix}${key}(${params})${ret} {`,
+        );
+        this.depth++;
+        for (const s of m.body.body) this.emitStatement(s);
+        this.depth--;
+        this.pushLine('}');
+      }
+    }
     this.depth--;
     this.pushLine('}');
   }

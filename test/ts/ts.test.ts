@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   generateTs,
   parseTs,
+  parseTsWithRecovery,
   stripTypes,
   t,
   tokenizeTs,
@@ -113,5 +114,48 @@ describe('ranlexer/ts tokenizer, parser, codegen, and type stripping', () => {
     ]);
     const out = generateTs(program);
     expect(out).toBe('export const badName__inject__: string = "hello";\n');
+  });
+
+  it('parses and strips class, try/catch/finally, switch, throw, and regex literals', () => {
+    const src = `
+      export class Matcher implements Runner {
+        private readonly pattern: RegExp = /^[a-z]+$/gi;
+        public test(input: string): boolean {
+          try {
+            switch (input) {
+              case '':
+                throw new Error('empty');
+              default:
+                return this.pattern.test(input);
+            }
+          } catch (e: unknown) {
+            return false;
+          } finally {
+            return true;
+          }
+        }
+      }
+    `;
+    const js = stripTypes(src);
+    expect(js).toContain('export class Matcher {');
+    expect(js).not.toContain('implements Runner');
+    expect(js).not.toContain('private');
+    expect(js).not.toContain('readonly');
+    expect(js).toContain('pattern = /^[a-z]+$/gi;');
+    expect(js).toContain('test(input) {');
+    expect(js).toContain('} catch (e) {');
+    expect(js).toContain('} finally {');
+  });
+
+  it('recovers from syntax errors and still returns partial AST + structured diagnostics', () => {
+    const src = `
+      const ok1: number = 1;
+      const broken = ;
+      export const ok2: string = 'alive';
+    `;
+    const { program, errors } = parseTsWithRecovery(src);
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors[0]!.line).toBe(3);
+    expect(program.body.length).toBeGreaterThanOrEqual(2);
   });
 });

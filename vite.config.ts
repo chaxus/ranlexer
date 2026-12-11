@@ -17,6 +17,7 @@ export default defineConfig({
         ts: resolve(__dirname, 'src/ts/index.ts'),
         'vite-wgsl': resolve(__dirname, 'src/vite/wgsl.ts'),
         bundler: resolve(__dirname, 'src/index.ts'),
+        cli: resolve(__dirname, 'src/cli.ts'),
       },
       formats: ['es', 'cjs'],
     },

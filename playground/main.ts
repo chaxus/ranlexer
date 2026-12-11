@@ -415,6 +415,75 @@ const renderStructRuler = (
     );
 };
 
+const WGSL_TYPE_RE =
+  /^(?:bool|f16|f32|i32|u32|vec[234][fiuh]?|mat[234]x[234][fh]?|array|atomic|ptr|sampler|texture_\w+)$/;
+
+const renderHighlightedSource = (src: string, mode: LangMode): Child[] => {
+  const nodes: Child[] = [];
+  let cursor = 0;
+
+  const pushSlice = (start: number, end: number, cls?: string): void => {
+    if (start > cursor) {
+      nodes.push(src.slice(cursor, start));
+    }
+    const text = src.slice(start, end);
+    nodes.push(cls ? Span().class(cls).text(text) : text);
+    cursor = end;
+  };
+
+  if (mode === 'wgsl') {
+    let tokens;
+    try {
+      tokens = tokenizeWgsl(src, { includeComments: true });
+    } catch {
+      return [src.endsWith('\n') || src.length === 0 ? `${src}\n` : src];
+    }
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i]!;
+      if (tok.kind === 'eof') break;
+      if (tok.value === '@' && tokens[i + 1]?.kind === 'ident') {
+        const next = tokens[i + 1]!;
+        pushSlice(tok.start, next.end, 'hl-attr');
+        i++;
+        continue;
+      }
+      const cls =
+        tok.kind === 'comment'
+          ? 'hl-com'
+          : tok.kind === 'keyword'
+            ? 'hl-kw'
+            : tok.kind === 'number'
+              ? 'hl-num'
+              : tok.kind === 'ident' && WGSL_TYPE_RE.test(tok.value)
+                ? 'hl-type'
+                : undefined;
+      if (cls) pushSlice(tok.start, tok.end, cls);
+    }
+  } else {
+    const tokens = tokenizeTs(src, { includeComments: true });
+    for (const tok of tokens) {
+      if (tok.kind === 'eof') break;
+      const cls =
+        tok.kind === 'comment'
+          ? 'hl-com'
+          : tok.kind === 'keyword'
+            ? 'hl-kw'
+            : tok.kind === 'string' ||
+                tok.kind === 'template' ||
+                tok.kind === 'regex'
+              ? 'hl-str'
+              : tok.kind === 'number'
+                ? 'hl-num'
+                : undefined;
+      if (cls) pushSlice(tok.start, tok.end, cls);
+    }
+  }
+
+  if (cursor < src.length) nodes.push(src.slice(cursor));
+  if (src.endsWith('\n') || src.length === 0) nodes.push('\n');
+  return nodes;
+};
+
 const parseInitialState = (): {
   lang: LangMode;
   tab: string;
@@ -489,6 +558,7 @@ createRoot(() => {
 
   const workspaceRef = createRef<HTMLElement>();
   const editorRef = createRef<HTMLTextAreaElement>();
+  const highlightRef = createRef<HTMLPreElement>();
   const gutterRef = createRef<HTMLPreElement>();
   const resizerRef = createRef<HTMLDivElement>();
 
@@ -507,11 +577,15 @@ createRoot(() => {
     return list.some((t) => t.id === cur) ? cur : list[0].id;
   });
 
-  const gutterText = computed<string>(() => {
-    const count = source().split('\n').length;
-    const lines: string[] = [];
-    for (let i = 1; i <= count; i++) lines.push(String(i));
-    return lines.join('\n');
+  const gutterLineCount = computed<number>(() => source().split('\n').length);
+
+  const errorLines = computed<Set<number>>(() => {
+    const res = analysis();
+    const set = new Set<number>();
+    if (res.kind === 'wgsl') {
+      for (const d of res.diags) set.add(d.line);
+    }
+    return set;
   });
 
   const analysis = computed<AnalysisResult>(() => {
@@ -643,6 +717,10 @@ createRoot(() => {
     const targetTop = Math.max(0, lineIdx * lineHeight - ed.clientHeight / 3);
     ed.scrollTop = targetTop;
     if (gt) gt.scrollTop = targetTop;
+    if (highlightRef.current) {
+      highlightRef.current.scrollTop = targetTop;
+      highlightRef.current.scrollLeft = ed.scrollLeft;
+    }
   };
 
   const jumpToLine = (line: number): void => {
@@ -862,42 +940,66 @@ createRoot(() => {
             .class('gutter')
             .ariaHidden(true)
             .ref(gutterRef)
-            .text(gutterText),
-          View<HTMLTextAreaElement>('textarea')
-            .id('editor')
-            .class('editor')
-            .attrs({
-              spellcheck: 'false',
-              autocomplete: 'off',
-              autocorrect: 'off',
-              autocapitalize: 'off',
-            })
-            .label('Source code')
-            .ref(editorRef)
-            .on('input', (ev) => {
-              const val = (ev.currentTarget as HTMLTextAreaElement).value;
-              setSource(val);
-              scheduleParse(val);
-            })
-            .on('scroll', () => {
-              if (gutterRef.current && editorRef.current) {
-                gutterRef.current.scrollTop = editorRef.current.scrollTop;
+            .children(() => {
+              const count = gutterLineCount();
+              const errs = errorLines();
+              const items: Child[] = [];
+              for (let i = 1; i <= count; i++) {
+                const lineEl = Span().class('gutter-line').text(String(i));
+                if (errs.has(i)) lineEl.addClass('is-error');
+                items.push(lineEl);
               }
-            })
-            .on('keydown', (e) => {
-              if (e.key === 'Tab') {
-                e.preventDefault();
-                const ed = editorRef.current;
-                if (!ed) return;
-                const s = ed.selectionStart;
-                const end = ed.selectionEnd;
-                const next = `${ed.value.slice(0, s)}  ${ed.value.slice(end)}`;
-                ed.value = next;
-                ed.selectionStart = ed.selectionEnd = s + 2;
-                setSource(next);
-                setParsedSource(next);
-              }
+              return items;
             }),
+          Div()
+            .class('editor-stage')
+            .children(
+              View<HTMLPreElement>('pre')
+                .class('editor-highlight')
+                .ariaHidden(true)
+                .ref(highlightRef)
+                .children(() => renderHighlightedSource(source(), lang())),
+              View<HTMLTextAreaElement>('textarea')
+                .id('editor')
+                .class('editor')
+                .attrs({
+                  spellcheck: 'false',
+                  autocomplete: 'off',
+                  autocorrect: 'off',
+                  autocapitalize: 'off',
+                })
+                .label('Source code')
+                .ref(editorRef)
+                .on('input', (ev) => {
+                  const val = (ev.currentTarget as HTMLTextAreaElement).value;
+                  setSource(val);
+                  scheduleParse(val);
+                })
+                .on('scroll', () => {
+                  const ed = editorRef.current;
+                  if (!ed) return;
+                  if (gutterRef.current)
+                    gutterRef.current.scrollTop = ed.scrollTop;
+                  if (highlightRef.current) {
+                    highlightRef.current.scrollTop = ed.scrollTop;
+                    highlightRef.current.scrollLeft = ed.scrollLeft;
+                  }
+                })
+                .on('keydown', (e) => {
+                  if (e.key === 'Tab') {
+                    e.preventDefault();
+                    const ed = editorRef.current;
+                    if (!ed) return;
+                    const s = ed.selectionStart;
+                    const end = ed.selectionEnd;
+                    const next = `${ed.value.slice(0, s)}  ${ed.value.slice(end)}`;
+                    ed.value = next;
+                    ed.selectionStart = ed.selectionEnd = s + 2;
+                    setSource(next);
+                    setParsedSource(next);
+                  }
+                }),
+            ),
         ),
     );
 

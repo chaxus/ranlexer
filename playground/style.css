@@ -266,15 +266,32 @@ body.is-resizing-row .resizer {
   min-width: var(--ran-space-10);
 }
 
-.editor {
+.gutter-line {
+  display: block;
+}
+
+.gutter-line.is-error {
+  color: var(--ran-color-danger);
+  font-weight: var(--ran-text-heading-weight);
+}
+
+.editor-stage {
   flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: var(--ran-color-bg);
+}
+
+.editor-highlight,
+.editor {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   margin: 0;
   padding: var(--ran-space-3);
-  border: 0;
-  outline: 0;
-  resize: none;
-  background: var(--ran-color-bg);
-  color: var(--ran-color-text);
   font-family: var(--ran-font-mono);
   font-size: var(--ran-text-label-2);
   line-height: var(--ran-line-height);
@@ -283,6 +300,51 @@ body.is-resizing-row .resizer {
   overflow: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+}
+
+.editor-highlight {
+  pointer-events: none;
+  color: var(--ran-color-text);
+  overflow: hidden;
+}
+
+.editor {
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--ran-color-text);
+}
+
+.editor::selection {
+  background: color-mix(in srgb, var(--ran-blue-600) 28%, transparent);
+}
+
+.hl-kw {
+  color: var(--ran-color-link);
+  font-weight: var(--ran-text-mono-weight-medium);
+}
+
+.hl-type {
+  color: var(--ran-amber-800);
+}
+
+.hl-str {
+  color: var(--ran-green-800);
+}
+
+.hl-num {
+  color: var(--ran-amber-800);
+}
+
+.hl-com {
+  color: var(--ran-color-text-disabled);
+  font-style: italic;
+}
+
+.hl-attr {
+  color: var(--ran-red-700);
 }
 
 .output-body {
@@ -741,7 +803,8 @@ body.is-resizing-row .resizer {
     padding: var(--ran-space-3) var(--ran-space-2) var(--ran-space-3)
       max(var(--ran-space-3), env(safe-area-inset-left));
   }
-  .editor {
+  .editor,
+  .editor-highlight {
     padding: var(--ran-space-3)
       max(var(--ran-space-3), env(safe-area-inset-right))
       max(var(--ran-space-4), env(safe-area-inset-bottom)) var(--ran-space-3);
@@ -768,6 +831,7 @@ body.is-resizing-row .resizer {
 /* Prevent iOS Safari auto-zoom on textarea focus (<16px) on narrow phones */
 @media (max-width: 640px) {
   .editor,
+  .editor-highlight,
   .gutter {
     font-size: var(--ran-text-copy-1);
   }

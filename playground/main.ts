@@ -1,11 +1,35 @@
 import 'ranui/style';
 import 'ranui/button';
+import 'ranui/card';
 import 'ranui/checkbox';
 import 'ranui/select';
 import 'ranui/state-dot';
+import 'ranui/tab';
+import 'ranui/tabpane';
 import 'ranui/theme-switch';
 import message from 'ranui/message';
 import { initTheme } from 'ranui/theme';
+import {
+  ButtonBuilder,
+  type Child,
+  Div,
+  For,
+  type Getter,
+  Header,
+  Main,
+  Match,
+  Nav,
+  Section,
+  Span,
+  Switch,
+  View,
+  batch,
+  computed,
+  createRef,
+  createRoot,
+  onCleanup,
+  signal,
+} from '@alixex/ranview';
 import {
   base64UrlToBytes,
   bytesToBase64Url,
@@ -15,6 +39,9 @@ import {
 import { generate } from '../src/generate';
 import { parse, tokenize } from '../src/parser';
 import {
+  type WgslDiagnostic,
+  type WgslModule,
+  type WgslReflection,
   type WgslStructDecl,
   type WgslStructLayout,
   generateWgslDts,
@@ -29,28 +56,14 @@ import { type LangMode, PRESETS } from './presets';
 
 initTheme();
 
-const workspace = document.getElementById('workspace') as HTMLElement;
-const resizer = document.getElementById('resizer') as HTMLDivElement;
-const editor = document.getElementById('editor') as HTMLTextAreaElement;
-const gutter = document.getElementById('gutter') as HTMLPreElement;
-const editorLabel = document.getElementById('editor-label') as HTMLSpanElement;
-const parseStats = document.getElementById('parse-stats') as HTMLSpanElement;
-const parseDot = document.getElementById('parse-dot') as HTMLElement;
-const presetSelect = document.getElementById('preset-select') as HTMLElement;
-const outputTabs = document.getElementById('output-tabs') as HTMLDivElement;
-const outputBody = document.getElementById('output-body') as HTMLDivElement;
-const copyOutBtn = document.getElementById('copy-out-btn') as HTMLElement;
-const shareBtn = document.getElementById('share-btn') as HTMLElement;
-const langButtons = [
-  ...document.querySelectorAll<HTMLButtonElement>('[data-lang]'),
-];
+type MobilePane = 'editor' | 'output';
 
-let lang: LangMode = 'wgsl';
-let activeTab = 'layout';
-let lastCopyable = '';
-const weslConditions: Record<string, boolean> = { ENABLE_FOG: true };
+interface TabDef {
+  id: string;
+  label: string;
+}
 
-const WGSL_TABS = [
+const WGSL_TABS: TabDef[] = [
   { id: 'layout', label: 'Layout & .d.ts' },
   { id: 'lint', label: 'Lint' },
   { id: 'ast', label: 'AST' },
@@ -58,50 +71,66 @@ const WGSL_TABS = [
   { id: 'wesl', label: 'WESL & Minify' },
 ];
 
-const JS_TABS = [
+const JS_TABS: TabDef[] = [
   { id: 'ast', label: 'AST' },
   { id: 'tokens', label: 'Tokens' },
   { id: 'codegen', label: 'Codegen' },
 ];
 
-const el = <K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] => {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
+type AnalysisResult =
+  | {
+      kind: 'wgsl';
+      src: string;
+      elapsed: number;
+      mod: WgslModule;
+      diags: WgslDiagnostic[];
+      refl: WgslReflection;
+      dts: string;
+    }
+  | {
+      kind: 'js';
+      src: string;
+      elapsed: number;
+      tokens: ReturnType<typeof tokenize>;
+      ast: ReturnType<typeof parse>;
+    }
+  | {
+      kind: 'error';
+      message: string;
+    };
+
+const useMediaQuery = (query: string): Getter<boolean> => {
+  const mql = window.matchMedia(query);
+  const [matches, setMatches] = signal(mql.matches);
+  const onChange = (ev: MediaQueryListEvent): void => setMatches(ev.matches);
+  mql.addEventListener('change', onChange);
+  onCleanup(() => mql.removeEventListener('change', onChange));
+  return matches;
 };
 
-const syncGutter = (): void => {
-  const count = editor.value.split('\n').length;
-  const lines: string[] = [];
-  for (let i = 1; i <= count; i++) lines.push(String(i));
-  gutter.textContent = lines.join('\n');
-};
-
-const selectRange = (start: number, end: number): void => {
-  const len = editor.value.length;
-  const s = clamp(start, 0, len);
-  const e = clamp(Math.max(end, s), 0, len);
-  editor.focus();
-  editor.setSelectionRange(s, e);
-  const lineIdx = editor.value.slice(0, s).split('\n').length - 1;
-  const lineHeight = parseFloat(getComputedStyle(editor).lineHeight) || 20.8;
-  const targetTop = Math.max(0, lineIdx * lineHeight - editor.clientHeight / 3);
-  editor.scrollTop = targetTop;
-  gutter.scrollTop = targetTop;
-};
-
-const jumpToLine = (line: number): void => {
-  const parts = editor.value.split('\n');
-  let offset = 0;
-  for (let i = 0; i < Math.min(line - 1, parts.length); i++) {
-    offset += parts[i].length + 1;
+const copyText = async (text: string): Promise<boolean> => {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below
   }
-  selectRange(offset, offset + (parts[line - 1]?.length ?? 0));
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.append(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
 };
 
 const extractSpan = (
@@ -117,77 +146,14 @@ const extractSpan = (
   return null;
 };
 
-const renderAstNode = (
-  key: string | null,
-  value: unknown,
-  depth: number,
-): HTMLElement => {
-  if (value === null || typeof value !== 'object') {
-    const row = el('div', 'ast-leaf');
-    if (key !== null) {
-      row.append(el('span', 'ast-key', `${key}: `));
+const extractConditionNames = (source: string): string[] => {
+  const names = new Set<string>();
+  for (const m of source.matchAll(/@if\s*\(([^)]+)\)/g)) {
+    for (const id of m[1].matchAll(/\b[A-Z_]\w*\b/gi)) {
+      names.add(id[0]);
     }
-    const cls =
-      typeof value === 'string'
-        ? 'ast-str'
-        : typeof value === 'number'
-        ? 'ast-num'
-        : 'ast-kind';
-    row.append(
-      el(
-        'span',
-        cls,
-        typeof value === 'string' ? JSON.stringify(value) : String(value),
-      ),
-    );
-    return row;
   }
-
-  const details = el('details');
-  if (depth < 2) details.open = true;
-  const summary = el('summary');
-  if (key !== null) summary.append(el('span', 'ast-key', `${key}: `));
-
-  if (Array.isArray(value)) {
-    summary.append(el('span', 'ast-kind', `Array(${value.length})`));
-    details.append(summary);
-    value.forEach((item, idx) =>
-      details.append(renderAstNode(String(idx), item, depth + 1)),
-    );
-    return details;
-  }
-
-  const obj = value as Record<string, unknown>;
-  const entries = Object.entries(obj).filter(([k]) => k !== 'tokens');
-  const tag =
-    typeof obj.kind === 'string'
-      ? obj.kind
-      : typeof obj.type === 'string'
-      ? obj.type
-      : 'Object';
-  const nameHint = typeof obj.name === 'string' ? ` "${obj.name}"` : '';
-  summary.append(
-    el('span', 'ast-kind', `${tag}${nameHint} {${entries.length}}`),
-  );
-
-  const range = extractSpan(obj);
-  if (range && range.end > range.start) {
-    const btn = el('button', 'ast-span', `${range.start}..${range.end}`);
-    btn.type = 'button';
-    btn.title = 'Highlight in source editor';
-    btn.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      selectRange(range.start, range.end);
-    });
-    summary.append(btn);
-  }
-
-  details.append(summary);
-  for (const [k, v] of entries) {
-    details.append(renderAstNode(k, v, depth + 1));
-  }
-  return details;
+  return [...names];
 };
 
 interface Segment {
@@ -200,10 +166,83 @@ interface Segment {
   srcSpan?: { start: number; end: number };
 }
 
+const renderAstNode = (
+  key: string | null,
+  value: unknown,
+  depth: number,
+  onSelectRange: (start: number, end: number) => void,
+): Child => {
+  if (value == null || typeof value !== 'object') {
+    const cls =
+      typeof value === 'string'
+        ? 'ast-str'
+        : typeof value === 'number'
+          ? 'ast-num'
+          : 'ast-kind';
+    return Div()
+      .class('ast-leaf')
+      .children(
+        key != null ? Span().class('ast-key').text(`${key}: `) : null,
+        Span()
+          .class(cls)
+          .text(
+            typeof value === 'string' ? JSON.stringify(value) : String(value),
+          ),
+      );
+  }
+
+  if (Array.isArray(value)) {
+    return View('details')
+      .boolAttr('open', depth < 2)
+      .children(
+        View('summary').children(
+          key != null ? Span().class('ast-key').text(`${key}: `) : null,
+          Span().class('ast-kind').text(`Array(${value.length})`),
+        ),
+        value.map((item, idx) =>
+          renderAstNode(String(idx), item, depth + 1, onSelectRange),
+        ),
+      );
+  }
+
+  const obj = value as Record<string, unknown>;
+  const entries = Object.entries(obj).filter(([k]) => k !== 'tokens');
+  const tag =
+    typeof obj.kind === 'string'
+      ? obj.kind
+      : typeof obj.type === 'string'
+        ? obj.type
+        : 'Object';
+  const nameHint = typeof obj.name === 'string' ? ` "${obj.name}"` : '';
+  const range = extractSpan(obj);
+
+  return View('details')
+    .boolAttr('open', depth < 2)
+    .children(
+      View('summary').children(
+        key != null ? Span().class('ast-key').text(`${key}: `) : null,
+        Span().class('ast-kind').text(`${tag}${nameHint} {${entries.length}}`),
+        range && range.end > range.start
+          ? ButtonBuilder()
+              .class('ast-span')
+              .attrs({ type: 'button', title: 'Highlight in source editor' })
+              .text(`${range.start}..${range.end}`)
+              .on('click', (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                onSelectRange(range.start, range.end);
+              })
+          : null,
+      ),
+      entries.map(([k, v]) => renderAstNode(k, v, depth + 1, onSelectRange)),
+    );
+};
+
 const renderStructRuler = (
   layout: WgslStructLayout,
-  decl?: WgslStructDecl,
-): HTMLElement => {
+  decl: WgslStructDecl | undefined,
+  onSelectRange: (start: number, end: number) => void,
+): Child => {
   const memberSpans = new Map<string, { start: number; end: number }>();
   if (decl) {
     for (const m of decl.members) {
@@ -254,52 +293,12 @@ const renderStructRuler = (
     });
   }
 
-  const card = el('div', 'card');
-  const head = el('div', 'card-head');
-  const titleGroup = el('div', 'card-title-group');
-  const title = el(
-    'span',
-    decl ? 'card-title is-clickable' : 'card-title',
-    `struct ${layout.name}`,
-  );
-  if (decl) {
-    title.title = 'Click to highlight struct in editor';
-    title.addEventListener('click', () =>
-      selectRange(decl.span.start, decl.span.end),
-    );
-  }
-  const holePill = el(
-    'span',
-    wastedBytes > 0 ? 'pill pill-danger' : 'pill pill-ok',
-    wastedBytes > 0
-      ? `${holeCount} ${
-          holeCount === 1 ? 'hole' : 'holes'
-        } · ${wastedBytes} B pad`
-      : '0 holes · packed',
-  );
-  titleGroup.append(title, holePill);
-
-  head.append(
-    titleGroup,
-    el(
-      'span',
-      'card-meta',
-      `size: ${layout.size} B · align: ${layout.align} B · ${layout.fields.length} fields`,
-    ),
-  );
-  card.append(head);
-
-  const scale = el('div', 'ruler-scale');
-  scale.append(el('span', '', 'off'));
-  for (let b = 0; b < 16; b++) scale.append(el('span', '', String(b)));
-  card.append(scale);
-
   const totalRows = Math.max(1, Math.ceil(layout.size / 16));
+  const rows: Child[] = [];
   for (let r = 0; r < totalRows; r++) {
     const rowStart = r * 16;
     const rowEnd = rowStart + 16;
-    const row = el('div', 'ruler-row');
-    row.append(el('span', 'row-off', `${rowStart}`));
+    const cells: Child[] = [];
 
     for (const seg of segs) {
       const s = Math.max(seg.start, rowStart);
@@ -308,447 +307,943 @@ const renderStructRuler = (
       const colStart = s - rowStart + 2;
       const colSpan = e - s;
       const clickable = Boolean(seg.srcSpan);
-      const cell = el(
-        'div',
-        seg.kind === 'hole'
-          ? 'mem-cell mem-hole'
-          : `mem-cell mem-field c${seg.colorIdx}${
-              clickable ? ' is-clickable' : ''
-            }`,
-      );
-      cell.style.gridColumn = `${colStart} / span ${colSpan}`;
-      cell.title =
-        seg.kind === 'hole'
-          ? `Implicit padding: bytes ${seg.start}..${seg.end} (${
-              seg.end - seg.start
-            } B)`
-          : `${seg.label}: ${seg.typeText} @ offset ${seg.start} (click to highlight)`;
-      cell.textContent = seg.label;
-      if (seg.typeText && colSpan >= 6) {
-        cell.append(el('span', 'mem-type', seg.typeText));
-      }
+      const cell = Div()
+        .class(
+          seg.kind === 'hole'
+            ? 'mem-cell mem-hole'
+            : `mem-cell mem-field c${seg.colorIdx}${
+                clickable ? ' is-clickable' : ''
+              }`,
+        )
+        .style('grid-column', `${colStart} / span ${colSpan}`)
+        .attr(
+          'title',
+          seg.kind === 'hole'
+            ? `Implicit padding: bytes ${seg.start}..${seg.end} (${
+                seg.end - seg.start
+              } B)`
+            : `${seg.label}: ${seg.typeText} @ offset ${seg.start} (click to highlight)`,
+        )
+        .children(
+          seg.label,
+          seg.typeText && colSpan >= 6
+            ? Span().class('mem-type').text(seg.typeText)
+            : null,
+        );
       if (seg.srcSpan) {
         const span = seg.srcSpan;
-        cell.addEventListener('click', () => selectRange(span.start, span.end));
+        cell.on('click', () => onSelectRange(span.start, span.end));
       }
-      row.append(cell);
+      cells.push(cell);
     }
-    card.append(row);
-  }
 
-  return card;
-};
-
-const extractConditionNames = (source: string): string[] => {
-  const names = new Set<string>();
-  for (const m of source.matchAll(/@if\s*\(([^)]+)\)/g)) {
-    for (const id of m[1].matchAll(/\b[A-Z_]\w*\b/gi)) {
-      names.add(id[0]);
-    }
-  }
-  return [...names];
-};
-
-const renderTabs = (lintCount: number): void => {
-  const tabs = lang === 'wgsl' ? WGSL_TABS : JS_TABS;
-  if (!tabs.some((t) => t.id === activeTab)) activeTab = tabs[0].id;
-  outputTabs.innerHTML = '';
-  for (const t of tabs) {
-    const btn = el(
-      'button',
-      `tab-btn${t.id === activeTab ? ' is-active' : ''}`,
-      t.label,
+    rows.push(
+      Div()
+        .class('ruler-row')
+        .children(Span().class('row-off').text(String(rowStart)), cells),
     );
-    btn.type = 'button';
-    btn.setAttribute('role', 'tab');
-    btn.setAttribute('aria-selected', String(t.id === activeTab));
-    if (t.id === 'lint' && lintCount > 0) {
-      btn.append(el('span', 'tab-pill', String(lintCount)));
-    }
-    btn.addEventListener('click', () => {
-      activeTab = t.id;
-      run();
-    });
-    outputTabs.append(btn);
   }
-};
 
-const run = (): void => {
-  const src = editor.value;
-  syncGutter();
-  lastCopyable = '';
-  copyOutBtn.hidden = true;
-  outputBody.innerHTML = '';
+  const byteCols = Array.from({ length: 16 }, (_, b) => Span().text(String(b)));
 
-  const t0 = performance.now();
-
-  if (lang === 'wgsl') {
-    try {
-      const mod = parseWgsl(src);
-      const diags = lintWgsl(mod);
-      const refl = reflectWgsl(mod);
-      const elapsed = performance.now() - t0;
-      parseDot.setAttribute('state', diags.length > 0 ? 'waiting' : 'running');
-      parseStats.textContent = `${elapsed.toFixed(2)} ms · ${
-        mod.tokens.length
-      } tokens · ${mod.declarations.length} decls`;
-      renderTabs(diags.length);
-
-      if (activeTab === 'layout') {
-        const structDecls = new Map<string, WgslStructDecl>();
-        for (const decl of mod.declarations) {
-          if (decl.kind === 'struct') structDecls.set(decl.name, decl);
-        }
-        const structs = Object.values(refl.structs);
-        if (structs.length === 0) {
-          outputBody.append(
-            el(
-              'div',
-              'ok-banner',
-              'No WGSL struct declarations found in this module.',
+  return View('r-card')
+    .class('pg-card')
+    .attrs({
+      heading: `struct ${layout.name}`,
+      description: `size: ${layout.size} B · align: ${layout.align} B · ${layout.fields.length} fields`,
+    })
+    .children(
+      Div()
+        .attr('slot', 'extra')
+        .class('card-extra')
+        .children(
+          Span()
+            .class(wastedBytes > 0 ? 'pill pill-danger' : 'pill pill-ok')
+            .text(
+              wastedBytes > 0
+                ? `${holeCount} ${
+                    holeCount === 1 ? 'hole' : 'holes'
+                  } · ${wastedBytes} B pad`
+                : '0 holes · packed',
             ),
-          );
-        } else {
-          for (const s of structs) {
-            outputBody.append(renderStructRuler(s, structDecls.get(s.name)));
-          }
-        }
-
-        if (refl.bindings.length > 0 || refl.entryPoints.length > 0) {
-          const metaCard = el('div', 'card');
-          metaCard.append(el('div', 'card-title', 'Bindings & Entry Points'));
-          const chips = el('div', 'chips');
-          chips.style.marginTop = '8px';
-          for (const b of refl.bindings) {
-            const c = el('span', 'chip');
-            c.append(
-              el('span', 'chip-kind', `@g(${b.group})@b(${b.binding})`),
-              `${b.name}: ${b.type}`,
-            );
-            chips.append(c);
-          }
-          for (const ep of refl.entryPoints) {
-            const c = el('span', 'chip');
-            c.append(el('span', 'chip-kind', `@${ep.stage}`), `${ep.name}()`);
-            chips.append(c);
-          }
-          metaCard.append(chips);
-          outputBody.append(metaCard);
-        }
-
-        const dts = generateWgslDts(refl);
-        lastCopyable = dts;
-        copyOutBtn.hidden = false;
-        const dtsCard = el('div', 'card');
-        const dtsHead = el('div', 'card-head');
-        dtsHead.append(
-          el('span', 'card-title', 'Generated TypeScript Layout (.d.ts)'),
-          el('span', 'card-meta', 'W3C Table 15.4.1'),
-        );
-        dtsCard.append(dtsHead, el('pre', 'code-block', dts));
-        outputBody.append(dtsCard);
-      } else if (activeTab === 'lint') {
-        if (diags.length === 0) {
-          outputBody.append(
-            el(
-              'div',
-              'ok-banner',
-              '0 diagnostics — no reverse smoothstep, struct shadowing, or duplicate bindings.',
-            ),
-          );
-        } else {
-          for (const d of diags) {
-            const box = el(
-              'div',
-              `diag${d.severity === 'warning' ? ' diag-warn' : ''}`,
-            );
-            const top = el('div', 'diag-top');
-            top.append(
-              el('span', 'diag-rule', d.rule),
-              el('span', 'diag-loc', `line ${d.line}:${d.column}`),
-            );
-            box.append(top, el('div', 'diag-msg', d.message));
-            box.addEventListener('click', () => jumpToLine(d.line));
-            outputBody.append(box);
-          }
-        }
-      } else if (activeTab === 'ast') {
-        const tree = el('div', 'ast-tree');
-        tree.append(renderAstNode('WgslModule', mod, 0));
-        outputBody.append(tree);
-      } else if (activeTab === 'tokens') {
-        const tokens = tokenizeWgsl(src, { includeComments: true });
-        const chips = el('div', 'chips');
-        for (const tok of tokens) {
-          const c = el('span', 'chip is-clickable');
-          c.title = `line ${tok.line}:${tok.column} (${tok.start}..${tok.end})`;
-          c.append(el('span', 'chip-kind', tok.kind), tok.value || 'EOF');
-          c.addEventListener('click', () => selectRange(tok.start, tok.end));
-          chips.append(c);
-        }
-        outputBody.append(chips);
-      } else if (activeTab === 'wesl') {
-        const condNames = extractConditionNames(src);
-        if (condNames.length > 0) {
-          const bar = el('div', 'cond-bar');
-          bar.append(el('span', 'pane-meta', 'WESL @if flags:'));
-          for (const name of condNames) {
-            if (!(name in weslConditions)) weslConditions[name] = true;
-            const item = el('div', 'cond-item');
-            const cb = document.createElement('r-checkbox');
-            if (weslConditions[name]) cb.setAttribute('checked', 'true');
-            cb.textContent = name;
-            cb.addEventListener('change', (ev) => {
-              const detail = (ev as CustomEvent<{ checked: boolean }>).detail;
-              weslConditions[name] = Boolean(detail?.checked);
-              run();
-            });
-            item.append(cb);
-            bar.append(item);
-          }
-          outputBody.append(bar);
-        }
-
-        const linked = linkWesl({
-          rootModuleName: 'main',
-          weslSrc: { 'main.wesl': src },
-          conditions: weslConditions,
-          dce: true,
-        });
-        const min = minifyWgsl(linked.code);
-        lastCopyable = linked.code;
-        copyOutBtn.hidden = false;
-
-        const linkCard = el('div', 'card');
-        const linkHead = el('div', 'card-head');
-        linkHead.append(
-          el('span', 'card-title', 'Linked WESL Output'),
-          el(
-            'span',
-            'card-meta',
-            linked.strippedDeclarations.length
-              ? `stripped: ${linked.strippedDeclarations.join(', ')}`
-              : '0 declarations stripped',
-          ),
-        );
-        linkCard.append(linkHead, el('pre', 'code-block', linked.code));
-        outputBody.append(linkCard);
-
-        const minCard = el('div', 'card');
-        const minHead = el('div', 'card-head');
-        const saved =
-          src.length > 0 ? Math.round((1 - min.length / src.length) * 100) : 0;
-        minHead.append(
-          el('span', 'card-title', 'Minified WGSL'),
-          el(
-            'span',
-            'card-meta',
-            `${src.length} B → ${min.length} B (-${saved}%)`,
-          ),
-        );
-        minCard.append(minHead, el('pre', 'code-block', min));
-        outputBody.append(minCard);
-      }
-    } catch (err) {
-      parseDot.setAttribute('state', 'error');
-      renderTabs(0);
-      outputBody.append(
-        el(
-          'div',
-          'err-banner',
-          String(err instanceof Error ? err.message : err),
+          decl
+            ? View('r-button')
+                .class('card-jump-btn')
+                .attr('type', 'text')
+                .text('Locate ↗')
+                .on('click', () =>
+                  onSelectRange(decl.span.start, decl.span.end),
+                )
+            : null,
         ),
-      );
-    }
-    return;
-  }
-
-  // JavaScript mode
-  try {
-    const tokens = tokenize(src);
-    const ast = parse(src);
-    const elapsed = performance.now() - t0;
-    parseDot.setAttribute('state', 'running');
-    parseStats.textContent = `${elapsed.toFixed(2)} ms · ${
-      tokens.length
-    } tokens`;
-    renderTabs(0);
-
-    if (activeTab === 'ast') {
-      const tree = el('div', 'ast-tree');
-      tree.append(renderAstNode('Program', ast, 0));
-      outputBody.append(tree);
-    } else if (activeTab === 'tokens') {
-      const chips = el('div', 'chips');
-      for (const tok of tokens) {
-        const c = el('span', 'chip is-clickable');
-        c.title = `${tok.start}..${tok.end}`;
-        c.append(
-          el('span', 'chip-kind', String(tok.type)),
-          String(tok.value ?? ''),
-        );
-        c.addEventListener('click', () => selectRange(tok.start, tok.end));
-        chips.append(c);
-      }
-      outputBody.append(chips);
-    } else if (activeTab === 'codegen') {
-      const out = generate(ast);
-      lastCopyable = out;
-      copyOutBtn.hidden = false;
-      const card = el('div', 'card');
-      card.append(el('div', 'card-title', 'Generated JavaScript (from AST)'));
-      const pre = el('pre', 'code-block', out);
-      pre.style.marginTop = '10px';
-      card.append(pre);
-      outputBody.append(card);
-    }
-  } catch (err) {
-    parseDot.setAttribute('state', 'error');
-    renderTabs(0);
-    outputBody.append(
-      el('div', 'err-banner', String(err instanceof Error ? err.message : err)),
+      Div()
+        .class('ruler-scroll')
+        .children(
+          Div()
+            .class('ruler-inner')
+            .children(
+              Div().class('ruler-scale').children(Span().text('off'), byteCols),
+              rows,
+            ),
+        ),
     );
-  }
 };
 
-const syncPresets = (): void => {
-  presetSelect.innerHTML = '';
-  for (const p of PRESETS) {
-    const opt = document.createElement('r-option');
-    opt.setAttribute('value', p.id);
-    opt.setAttribute('label', p.label);
-    opt.textContent = p.label;
-    presetSelect.append(opt);
-  }
-};
-
-const loadPreset = (id: string): void => {
-  const p = PRESETS.find((x) => x.id === id) ?? PRESETS[0];
-  lang = p.lang;
-  activeTab = p.defaultTab ?? (lang === 'wgsl' ? 'layout' : 'ast');
-  presetSelect.setAttribute('value', p.id);
-  editorLabel.textContent = p.file;
-  editor.value = p.code;
-  for (const b of langButtons) {
-    const on = b.dataset.lang === lang;
-    b.classList.toggle('is-active', on);
-    b.setAttribute('aria-selected', String(on));
-  }
-  run();
-};
-
-const encodeState = (): string => {
-  const bytes = new TextEncoder().encode(editor.value);
-  return `#lang=${lang}&tab=${activeTab}&code=${bytesToBase64Url(bytes)}`;
-};
-
-const shareCurrentState = (): void => {
-  const hash = encodeState();
-  history.replaceState(null, '', hash);
-  void navigator.clipboard.writeText(location.href).then(() => {
-    message?.success('Share link copied to clipboard');
-  });
-};
-
-const tryRestoreFromHash = (): boolean => {
+const parseInitialState = (): {
+  lang: LangMode;
+  tab: string;
+  presetId: string;
+  file: string;
+  code: string;
+} => {
   const raw = location.hash.slice(1);
-  if (!raw) return false;
-  const params = new URLSearchParams(raw);
-  const codeB64 = params.get('code');
-  if (!codeB64) return false;
-  try {
-    const bytes = base64UrlToBytes(codeB64);
-    if (!bytes) return false;
-    lang = params.get('lang') === 'js' ? 'js' : 'wgsl';
-    activeTab = params.get('tab') || (lang === 'wgsl' ? 'layout' : 'ast');
-    editorLabel.textContent = lang === 'wgsl' ? 'shared.wesl' : 'shared.js';
-    editor.value = new TextDecoder().decode(bytes);
-    for (const b of langButtons) {
-      const on = b.dataset.lang === lang;
-      b.classList.toggle('is-active', on);
-      b.setAttribute('aria-selected', String(on));
+  if (raw) {
+    const params = new URLSearchParams(raw);
+    const codeB64 = params.get('code');
+    if (codeB64) {
+      try {
+        const bytes = base64UrlToBytes(codeB64);
+        if (bytes) {
+          const lang: LangMode = params.get('lang') === 'js' ? 'js' : 'wgsl';
+          return {
+            lang,
+            tab: params.get('tab') || (lang === 'wgsl' ? 'layout' : 'ast'),
+            presetId: '',
+            file: lang === 'wgsl' ? 'shared.wesl' : 'shared.js',
+            code: new TextDecoder().decode(bytes),
+          };
+        }
+      } catch {
+        // Fall through to default preset
+      }
     }
-    run();
-    return true;
-  } catch {
-    return false;
   }
+  const p = PRESETS[0];
+  return {
+    lang: p.lang,
+    tab: p.defaultTab ?? (p.lang === 'wgsl' ? 'layout' : 'ast'),
+    presetId: p.id,
+    file: p.file,
+    code: p.code,
+  };
 };
 
-const debouncedRun = debounce(run, 60);
+const mount = document.getElementById('app') ?? document.body;
 
-// Resizable desktop split pane
-let dragging = false;
-resizer.addEventListener('pointerdown', (e) => {
-  dragging = true;
-  document.body.classList.add('is-resizing');
-  resizer.setPointerCapture(e.pointerId);
-});
-resizer.addEventListener('pointermove', (e) => {
-  if (!dragging) return;
-  const rect = workspace.getBoundingClientRect();
-  const pct = clamp(((e.clientX - rect.left) / rect.width) * 100, 25, 75);
-  workspace.style.setProperty('--split-left', `${pct.toFixed(2)}%`);
-});
-const stopDrag = (): void => {
-  if (!dragging) return;
-  dragging = false;
-  document.body.classList.remove('is-resizing');
-};
-resizer.addEventListener('pointerup', stopDrag);
-resizer.addEventListener('pointercancel', stopDrag);
-resizer.addEventListener('dblclick', () => {
-  workspace.style.removeProperty('--split-left');
-});
+createRoot(() => {
+  const initial = parseInitialState();
 
-// Event wiring
-editor.addEventListener('input', () => {
-  syncGutter();
-  debouncedRun();
-});
-editor.addEventListener('scroll', () => {
-  gutter.scrollTop = editor.scrollTop;
-});
-editor.addEventListener('keydown', (e) => {
-  if (e.key === 'Tab') {
-    e.preventDefault();
-    const s = editor.selectionStart;
-    const end = editor.selectionEnd;
-    editor.value = `${editor.value.slice(0, s)}  ${editor.value.slice(end)}`;
-    editor.selectionStart = editor.selectionEnd = s + 2;
-    run();
+  const [lang, setLang] = signal<LangMode>(initial.lang);
+  const [activeTab, setActiveTab] = signal<string>(initial.tab);
+  const [presetId, setPresetId] = signal<string>(initial.presetId);
+  const [editorLabel, setEditorLabel] = signal<string>(initial.file);
+  const [source, setSource] = signal<string>(initial.code);
+  const [parsedSource, setParsedSource] = signal<string>(initial.code);
+  const [weslConditions, setWeslConditions] = signal<Record<string, boolean>>({
+    ENABLE_FOG: true,
+  });
+  const [mobilePane, setMobilePane] = signal<MobilePane>('editor');
+  const [splitLeft, setSplitLeft] = signal<number | null>(null);
+  const [splitTop, setSplitTop] = signal<number | null>(null);
+
+  const isStacked = useMediaQuery('(max-width: 900px)');
+  const isSinglePane = useMediaQuery(
+    '(max-width: 640px), (max-height: 500px) and (max-width: 900px)',
+  );
+
+  const workspaceRef = createRef<HTMLElement>();
+  const editorRef = createRef<HTMLTextAreaElement>();
+  const gutterRef = createRef<HTMLPreElement>();
+  const resizerRef = createRef<HTMLDivElement>();
+
+  const scheduleParse = debounce((next: string) => {
+    setParsedSource(next);
+  }, 60);
+
+  const tabs = computed<TabDef[]>(() =>
+    lang() === 'wgsl' ? WGSL_TABS : JS_TABS,
+  );
+
+  const resolvedTab = computed<string>(() => {
+    const list = tabs();
+    const cur = activeTab();
+    return list.some((t) => t.id === cur) ? cur : list[0].id;
+  });
+
+  const gutterText = computed<string>(() => {
+    const count = source().split('\n').length;
+    const lines: string[] = [];
+    for (let i = 1; i <= count; i++) lines.push(String(i));
+    return lines.join('\n');
+  });
+
+  const analysis = computed<AnalysisResult>(() => {
+    const src = parsedSource();
+    const mode = lang();
+    const t0 = performance.now();
+    if (mode === 'wgsl') {
+      try {
+        const mod = parseWgsl(src);
+        const diags = lintWgsl(mod);
+        const refl = reflectWgsl(mod);
+        const elapsed = performance.now() - t0;
+        const dts = generateWgslDts(refl);
+        return { kind: 'wgsl', src, elapsed, mod, diags, refl, dts };
+      } catch (err) {
+        return {
+          kind: 'error',
+          message: String(err instanceof Error ? err.message : err),
+        };
+      }
+    }
+    try {
+      const tokens = tokenize(src);
+      const ast = parse(src);
+      const elapsed = performance.now() - t0;
+      return { kind: 'js', src, elapsed, tokens, ast };
+    } catch (err) {
+      return {
+        kind: 'error',
+        message: String(err instanceof Error ? err.message : err),
+      };
+    }
+  });
+
+  const weslResult = computed(() => {
+    const res = analysis();
+    if (res.kind !== 'wgsl') return null;
+    const condNames = extractConditionNames(res.src);
+    const current = weslConditions();
+    const effective: Record<string, boolean> = {};
+    for (const name of condNames) {
+      effective[name] = name in current ? current[name] : true;
+    }
+    const linked = linkWesl({
+      rootModuleName: 'main',
+      weslSrc: { 'main.wesl': res.src },
+      conditions: effective,
+      dce: true,
+    });
+    const minified = minifyWgsl(linked.code);
+    return { condNames, effective, linked, minified, srcLen: res.src.length };
+  });
+
+  const jsCodegen = computed<string>(() => {
+    const res = analysis();
+    if (res.kind !== 'js') return '';
+    return generate(res.ast);
+  });
+
+  const lintCount = computed<number>(() => {
+    const res = analysis();
+    return res.kind === 'wgsl' ? res.diags.length : 0;
+  });
+
+  const parseState = computed<string>(() => {
+    const res = analysis();
+    if (res.kind === 'error') return 'error';
+    if (res.kind === 'wgsl' && res.diags.length > 0) return 'warning';
+    return 'success';
+  });
+
+  const parseStats = computed<string>(() => {
+    const res = analysis();
+    if (res.kind === 'wgsl') {
+      return `${res.elapsed.toFixed(2)} ms · ${res.mod.tokens.length} tokens · ${res.mod.declarations.length} decls`;
+    }
+    if (res.kind === 'js') {
+      return `${res.elapsed.toFixed(2)} ms · ${res.tokens.length} tokens`;
+    }
+    return 'parse error';
+  });
+
+  const copyableOutput = computed<string>(() => {
+    const res = analysis();
+    const tab = resolvedTab();
+    if (res.kind === 'wgsl' && tab === 'layout') return res.dts;
+    if (res.kind === 'wgsl' && tab === 'wesl') {
+      return weslResult()?.linked.code ?? '';
+    }
+    if (res.kind === 'js' && tab === 'codegen') return jsCodegen();
+    return '';
+  });
+
+  const selectRange = (start: number, end: number): void => {
+    if (isSinglePane() && mobilePane() !== 'editor') {
+      setMobilePane('editor');
+    }
+    const ed = editorRef.current;
+    const gt = gutterRef.current;
+    if (!ed) return;
+    const len = ed.value.length;
+    const s = clamp(start, 0, len);
+    const e = clamp(Math.max(end, s), 0, len);
+    ed.focus();
+    ed.setSelectionRange(s, e);
+    const lineIdx = ed.value.slice(0, s).split('\n').length - 1;
+    const lineHeight = parseFloat(getComputedStyle(ed).lineHeight) || 20.8;
+    const targetTop = Math.max(0, lineIdx * lineHeight - ed.clientHeight / 3);
+    ed.scrollTop = targetTop;
+    if (gt) gt.scrollTop = targetTop;
+  };
+
+  const jumpToLine = (line: number): void => {
+    const parts = source().split('\n');
+    let offset = 0;
+    for (let i = 0; i < Math.min(line - 1, parts.length); i++) {
+      offset += parts[i].length + 1;
+    }
+    selectRange(offset, offset + (parts[line - 1]?.length ?? 0));
+  };
+
+  const loadPreset = (id: string): void => {
+    const p = PRESETS.find((x) => x.id === id) ?? PRESETS[0];
+    batch(() => {
+      setLang(p.lang);
+      setActiveTab(p.defaultTab ?? (p.lang === 'wgsl' ? 'layout' : 'ast'));
+      setPresetId(p.id);
+      setEditorLabel(p.file);
+      setSource(p.code);
+      setParsedSource(p.code);
+    });
+    if (editorRef.current) editorRef.current.value = p.code;
+  };
+
+  const shareCurrentState = (): void => {
+    const bytes = new TextEncoder().encode(source());
+    const hash = `#lang=${lang()}&tab=${resolvedTab()}&code=${bytesToBase64Url(bytes)}`;
+    history.replaceState(null, '', hash);
+    void copyText(location.href).then((ok) => {
+      if (ok) {
+        message?.success('Share link copied to clipboard');
+      } else {
+        message?.error('Failed to copy share link');
+      }
+    });
+  };
+
+  // Global Cmd/Ctrl+S shortcut
+  const onGlobalKeydown = (e: KeyboardEvent): void => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      shareCurrentState();
+    }
+  };
+  window.addEventListener('keydown', onGlobalKeydown);
+  onCleanup(() => window.removeEventListener('keydown', onGlobalKeydown));
+
+  // Resizer pointer & keyboard logic
+  let dragging = false;
+  const stopDrag = (): void => {
+    if (!dragging) return;
+    dragging = false;
+    document.body.classList.remove('is-resizing', 'is-resizing-row');
+  };
+
+  const onResizerPointerDown = (e: PointerEvent): void => {
+    dragging = true;
+    document.body.classList.add(
+      isStacked() ? 'is-resizing-row' : 'is-resizing',
+    );
+    resizerRef.current?.setPointerCapture(e.pointerId);
+  };
+
+  const onResizerPointerMove = (e: PointerEvent): void => {
+    if (!dragging || !workspaceRef.current) return;
+    const rect = workspaceRef.current.getBoundingClientRect();
+    if (isStacked()) {
+      setSplitTop(clamp(((e.clientY - rect.top) / rect.height) * 100, 22, 78));
+    } else {
+      setSplitLeft(clamp(((e.clientX - rect.left) / rect.width) * 100, 25, 75));
+    }
+  };
+
+  const resetSplit = (): void => {
+    batch(() => {
+      setSplitLeft(null);
+      setSplitTop(null);
+    });
+  };
+
+  const onResizerKeydown = (e: KeyboardEvent): void => {
+    const step = 4;
+    if (isStacked()) {
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSplitTop((v) => clamp((v ?? 42) - step, 22, 78));
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSplitTop((v) => clamp((v ?? 42) + step, 22, 78));
+      }
+    } else {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setSplitLeft((v) => clamp((v ?? 47) - step, 25, 75));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setSplitLeft((v) => clamp((v ?? 47) + step, 25, 75));
+      }
+    }
+    if (e.key === 'Enter' || e.key === 'Home') {
+      e.preventDefault();
+      resetSplit();
+    }
+  };
+
+  // Topbar
+  const topbar = Header()
+    .class('topbar')
+    .children(
+      Div()
+        .class('brand-group')
+        .children(
+          Span().class('brand').text('ranlexer'),
+          Span().class('badge').text('v0.1.0'),
+          View('r-tabs')
+            .class('pg-tabs-bar lang-tabs')
+            .attr('type', 'segment')
+            .attr('active', lang)
+            .on('change', (ev) => {
+              const next = (ev as CustomEvent<{ active?: string }>).detail
+                ?.active as LangMode | undefined;
+              if (!next || next === lang()) return;
+              const match = PRESETS.find((p) => p.lang === next);
+              if (match) loadPreset(match.id);
+            })
+            .children(
+              View('r-tab').attrs({ 'r-key': 'wgsl', label: 'WGSL / WESL' }),
+              View('r-tab').attrs({ 'r-key': 'js', label: 'JavaScript' }),
+            ),
+        ),
+      Div()
+        .class('controls')
+        .children(
+          View('r-select')
+            .id('preset-select')
+            .class('preset-select')
+            .attr('placeholder', 'Select preset')
+            .attr('value', presetId)
+            .on('change', (ev) => {
+              const detail = (ev as CustomEvent<{ value?: string }>).detail;
+              if (detail?.value) loadPreset(detail.value);
+            })
+            .children(
+              PRESETS.map((p) =>
+                View('r-option')
+                  .attrs({ value: p.id, label: p.label })
+                  .text(p.label),
+              ),
+            ),
+          View('r-button')
+            .id('share-btn')
+            .text('Share')
+            .on('click', shareCurrentState),
+          View('r-theme-switch').id('theme-switch'),
+          View('a')
+            .class('gh-link')
+            .attrs({
+              href: 'https://github.com/chaxus/ranlexer',
+              target: '_blank',
+              rel: 'noopener',
+            })
+            .children(View('r-button').text('GitHub ↗')),
+        ),
+    );
+
+  // Mobile single-pane switcher (ranui r-tabs segment)
+  const mobilePaneBar = Nav()
+    .id('mobile-pane-bar')
+    .class('mobile-pane-bar')
+    .label('Workspace view')
+    .children(
+      View('r-tabs')
+        .class('pg-tabs-bar mobile-pane-tabs')
+        .attrs({ type: 'segment', align: 'center' })
+        .attr('active', mobilePane)
+        .on('change', (ev) => {
+          const next = (ev as CustomEvent<{ active?: string }>).detail
+            ?.active as MobilePane | undefined;
+          if (next === 'editor' || next === 'output') setMobilePane(next);
+        })
+        .children(
+          View('r-tab').attrs({ 'r-key': 'editor', label: 'Editor' }),
+          View('r-tab')
+            .attr('r-key', 'output')
+            .attr('label', () =>
+              lintCount() > 0 ? `Output (${lintCount()})` : 'Output',
+            ),
+        ),
+    );
+
+  // Editor pane
+  const editorPane = Section()
+    .class('pane pane-editor')
+    .label('Source code editor')
+    .children(
+      Div()
+        .class('pane-head')
+        .children(
+          Div()
+            .class('pane-title-group')
+            .children(
+              View('r-state-dot').id('parse-dot').attr('state', parseState),
+              Span().id('editor-label').class('pane-title').text(editorLabel),
+            ),
+          Span().id('parse-stats').class('pane-meta').text(parseStats),
+        ),
+      Div()
+        .class('editor-shell')
+        .children(
+          View<HTMLPreElement>('pre')
+            .id('gutter')
+            .class('gutter')
+            .ariaHidden(true)
+            .ref(gutterRef)
+            .text(gutterText),
+          View<HTMLTextAreaElement>('textarea')
+            .id('editor')
+            .class('editor')
+            .attrs({
+              spellcheck: 'false',
+              autocomplete: 'off',
+              autocorrect: 'off',
+              autocapitalize: 'off',
+            })
+            .label('Source code')
+            .ref(editorRef)
+            .on('input', (ev) => {
+              const val = (ev.currentTarget as HTMLTextAreaElement).value;
+              setSource(val);
+              scheduleParse(val);
+            })
+            .on('scroll', () => {
+              if (gutterRef.current && editorRef.current) {
+                gutterRef.current.scrollTop = editorRef.current.scrollTop;
+              }
+            })
+            .on('keydown', (e) => {
+              if (e.key === 'Tab') {
+                e.preventDefault();
+                const ed = editorRef.current;
+                if (!ed) return;
+                const s = ed.selectionStart;
+                const end = ed.selectionEnd;
+                const next = `${ed.value.slice(0, s)}  ${ed.value.slice(end)}`;
+                ed.value = next;
+                ed.selectionStart = ed.selectionEnd = s + 2;
+                setSource(next);
+                setParsedSource(next);
+              }
+            }),
+        ),
+    );
+
+  // Output pane
+  const outputPane = Section()
+    .class('pane pane-output')
+    .label('Analysis output')
+    .children(
+      Div()
+        .class('pane-head pane-head-tabs')
+        .children(
+          View('r-tabs')
+            .id('output-tabs')
+            .class('pg-tabs-bar output-tabs')
+            .attr('type', 'line')
+            .attr('active', resolvedTab)
+            .on('change', (ev) => {
+              const next = (ev as CustomEvent<{ active?: string }>).detail
+                ?.active;
+              if (next) setActiveTab(next);
+            })
+            .children(
+              For({
+                each: tabs,
+                key: (t) => t.id,
+                render: (t) =>
+                  View('r-tab')
+                    .attr('r-key', t.id)
+                    .attr('label', () =>
+                      t.id === 'lint' && lintCount() > 0
+                        ? `${t.label} (${lintCount()})`
+                        : t.label,
+                    ),
+              }),
+            ),
+          View('r-button')
+            .id('copy-out-btn')
+            .class('copy-btn')
+            .boolAttr('hidden', () => !copyableOutput())
+            .text('Copy')
+            .on('click', () => {
+              const text = copyableOutput();
+              if (!text) return;
+              void copyText(text).then((ok) => {
+                if (ok) {
+                  message?.success('Copied to clipboard');
+                } else {
+                  message?.error('Failed to copy');
+                }
+              });
+            }),
+        ),
+      Div()
+        .id('output-body')
+        .class('output-body')
+        .children(
+          Switch({
+            children: [
+              // Parse error
+              Match({
+                when: () => {
+                  const res = analysis();
+                  return res.kind === 'error' ? res.message : null;
+                },
+                children: (errMsg) => Div().class('err-banner').text(errMsg),
+              }),
+
+              // WGSL: Layout & .d.ts
+              Match({
+                when: () => {
+                  const res = analysis();
+                  return res.kind === 'wgsl' && resolvedTab() === 'layout'
+                    ? res
+                    : null;
+                },
+                children: (wgsl) => () => {
+                  const res = wgsl();
+                  const structDecls = new Map<string, WgslStructDecl>();
+                  for (const decl of res.mod.declarations) {
+                    if (decl.kind === 'struct')
+                      structDecls.set(decl.name, decl);
+                  }
+                  const structs = Object.values(res.refl.structs);
+                  const hasBindingsOrEps =
+                    res.refl.bindings.length > 0 ||
+                    res.refl.entryPoints.length > 0;
+
+                  return [
+                    structs.length === 0
+                      ? Div()
+                          .class('ok-banner')
+                          .text(
+                            'No WGSL struct declarations found in this module.',
+                          )
+                      : structs.map((s) =>
+                          renderStructRuler(
+                            s,
+                            structDecls.get(s.name),
+                            selectRange,
+                          ),
+                        ),
+                    hasBindingsOrEps
+                      ? View('r-card')
+                          .class('pg-card')
+                          .attr('heading', 'Bindings & Entry Points')
+                          .children(
+                            Div()
+                              .class('chips')
+                              .children(
+                                res.refl.bindings.map((b) =>
+                                  Span()
+                                    .class('chip')
+                                    .children(
+                                      Span()
+                                        .class('chip-kind')
+                                        .text(`@g(${b.group})@b(${b.binding})`),
+                                      `${b.name}: ${b.type}`,
+                                    ),
+                                ),
+                                res.refl.entryPoints.map((ep) =>
+                                  Span()
+                                    .class('chip')
+                                    .children(
+                                      Span()
+                                        .class('chip-kind')
+                                        .text(`@${ep.stage}`),
+                                      `${ep.name}()`,
+                                    ),
+                                ),
+                              ),
+                          )
+                      : null,
+                    View('r-card')
+                      .class('pg-card')
+                      .attr('heading', 'Generated TypeScript Layout (.d.ts)')
+                      .children(
+                        Span()
+                          .attr('slot', 'extra')
+                          .class('card-meta')
+                          .text('W3C Table 15.4.1'),
+                        View('pre').class('code-block').text(res.dts),
+                      ),
+                  ];
+                },
+              }),
+
+              // WGSL: Lint
+              Match({
+                when: () => {
+                  const res = analysis();
+                  return res.kind === 'wgsl' && resolvedTab() === 'lint'
+                    ? res
+                    : null;
+                },
+                children: (wgsl) => () => {
+                  const diags = wgsl().diags;
+                  if (diags.length === 0) {
+                    return Div()
+                      .class('ok-banner')
+                      .text(
+                        '0 diagnostics — no reverse smoothstep, struct shadowing, or duplicate bindings.',
+                      );
+                  }
+                  return diags.map((d) =>
+                    Div()
+                      .class(
+                        `diag${d.severity === 'warning' ? ' diag-warn' : ''}`,
+                      )
+                      .on('click', () => jumpToLine(d.line))
+                      .children(
+                        Div()
+                          .class('diag-top')
+                          .children(
+                            Span().class('diag-rule').text(d.rule),
+                            Span()
+                              .class('diag-loc')
+                              .text(`line ${d.line}:${d.column}`),
+                          ),
+                        Div().class('diag-msg').text(d.message),
+                      ),
+                  );
+                },
+              }),
+
+              // WGSL: AST
+              Match({
+                when: () => {
+                  const res = analysis();
+                  return res.kind === 'wgsl' && resolvedTab() === 'ast'
+                    ? res
+                    : null;
+                },
+                children: (wgsl) => () =>
+                  Div()
+                    .class('ast-tree')
+                    .children(
+                      renderAstNode('WgslModule', wgsl().mod, 0, selectRange),
+                    ),
+              }),
+
+              // WGSL: Tokens
+              Match({
+                when: () => {
+                  const res = analysis();
+                  return res.kind === 'wgsl' && resolvedTab() === 'tokens'
+                    ? res
+                    : null;
+                },
+                children: (wgsl) => () => {
+                  const tokens = tokenizeWgsl(wgsl().src, {
+                    includeComments: true,
+                  });
+                  return Div()
+                    .class('chips')
+                    .children(
+                      tokens.map((tok) =>
+                        Span()
+                          .class('chip is-clickable')
+                          .attr(
+                            'title',
+                            `line ${tok.line}:${tok.column} (${tok.start}..${tok.end})`,
+                          )
+                          .on('click', () => selectRange(tok.start, tok.end))
+                          .children(
+                            Span().class('chip-kind').text(tok.kind),
+                            tok.value || 'EOF',
+                          ),
+                      ),
+                    );
+                },
+              }),
+
+              // WGSL: WESL & Minify
+              Match({
+                when: () => {
+                  const res = analysis();
+                  return res.kind === 'wgsl' && resolvedTab() === 'wesl'
+                    ? res
+                    : null;
+                },
+                children: () => () => {
+                  const w = weslResult();
+                  if (!w) return null;
+                  const saved =
+                    w.srcLen > 0
+                      ? Math.round((1 - w.minified.length / w.srcLen) * 100)
+                      : 0;
+                  return [
+                    w.condNames.length > 0
+                      ? Div()
+                          .class('cond-bar')
+                          .children(
+                            Span().class('pane-meta').text('WESL @if flags:'),
+                            w.condNames.map((name) =>
+                              Div()
+                                .class('cond-item')
+                                .children(
+                                  View('r-checkbox')
+                                    .boolAttr(
+                                      'checked',
+                                      w.effective[name],
+                                      'true',
+                                    )
+                                    .text(name)
+                                    .on('change', (ev) => {
+                                      const detail = (
+                                        ev as CustomEvent<{ checked: boolean }>
+                                      ).detail;
+                                      setWeslConditions((prev) => ({
+                                        ...prev,
+                                        [name]: Boolean(detail?.checked),
+                                      }));
+                                    }),
+                                ),
+                            ),
+                          )
+                      : null,
+                    View('r-card')
+                      .class('pg-card')
+                      .attr('heading', 'Linked WESL Output')
+                      .children(
+                        Span()
+                          .attr('slot', 'extra')
+                          .class('card-meta')
+                          .text(
+                            w.linked.strippedDeclarations.length
+                              ? `stripped: ${w.linked.strippedDeclarations.join(', ')}`
+                              : '0 declarations stripped',
+                          ),
+                        View('pre').class('code-block').text(w.linked.code),
+                      ),
+                    View('r-card')
+                      .class('pg-card')
+                      .attr('heading', 'Minified WGSL')
+                      .children(
+                        Span()
+                          .attr('slot', 'extra')
+                          .class('card-meta')
+                          .text(
+                            `${w.srcLen} B → ${w.minified.length} B (-${saved}%)`,
+                          ),
+                        View('pre').class('code-block').text(w.minified),
+                      ),
+                  ];
+                },
+              }),
+
+              // JS: AST
+              Match({
+                when: () => {
+                  const res = analysis();
+                  return res.kind === 'js' && resolvedTab() === 'ast'
+                    ? res
+                    : null;
+                },
+                children: (js) => () =>
+                  Div()
+                    .class('ast-tree')
+                    .children(
+                      renderAstNode('Program', js().ast, 0, selectRange),
+                    ),
+              }),
+
+              // JS: Tokens
+              Match({
+                when: () => {
+                  const res = analysis();
+                  return res.kind === 'js' && resolvedTab() === 'tokens'
+                    ? res
+                    : null;
+                },
+                children: (js) => () =>
+                  Div()
+                    .class('chips')
+                    .children(
+                      js().tokens.map((tok) =>
+                        Span()
+                          .class('chip is-clickable')
+                          .attr('title', `${tok.start}..${tok.end}`)
+                          .on('click', () => selectRange(tok.start, tok.end))
+                          .children(
+                            Span().class('chip-kind').text(String(tok.type)),
+                            String(tok.value ?? ''),
+                          ),
+                      ),
+                    ),
+              }),
+
+              // JS: Codegen
+              Match({
+                when: () => {
+                  const res = analysis();
+                  return res.kind === 'js' && resolvedTab() === 'codegen'
+                    ? res
+                    : null;
+                },
+                children: () =>
+                  View('r-card')
+                    .class('pg-card')
+                    .attr('heading', 'Generated JavaScript (from AST)')
+                    .children(View('pre').class('code-block').text(jsCodegen)),
+              }),
+            ],
+          }),
+        ),
+    );
+
+  // Workspace
+  const workspace = Main()
+    .id('workspace')
+    .class('workspace')
+    .ref(workspaceRef)
+    .data('mobile-pane', mobilePane)
+    .cssVar('--split-left', () => {
+      const v = splitLeft();
+      return v == null ? '' : `${v.toFixed(2)}%`;
+    })
+    .cssVar('--split-top', () => {
+      const v = splitTop();
+      return v == null ? '' : `${v.toFixed(2)}%`;
+    })
+    .children(
+      editorPane,
+      Div()
+        .id('resizer')
+        .class('resizer')
+        .ref(resizerRef)
+        .role('separator')
+        .tabIndex(0)
+        .aria('orientation', () => (isStacked() ? 'horizontal' : 'vertical'))
+        .label('Resize editor and output panes')
+        .attr('title', 'Drag to resize · Double-click to reset')
+        .on('pointerdown', onResizerPointerDown)
+        .on('pointermove', onResizerPointerMove)
+        .on('pointerup', stopDrag)
+        .on('pointercancel', stopDrag)
+        .on('dblclick', resetSplit)
+        .on('keydown', onResizerKeydown),
+      outputPane,
+    );
+
+  mount.replaceChildren(
+    topbar.build(),
+    mobilePaneBar.build(),
+    workspace.build(),
+  );
+
+  // Seed initial textarea content
+  if (editorRef.current) {
+    editorRef.current.value = initial.code;
   }
 });
-
-window.addEventListener('keydown', (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-    e.preventDefault();
-    shareCurrentState();
-  }
-});
-
-presetSelect.addEventListener('change', (ev) => {
-  const detail = (ev as CustomEvent<{ value?: string }>).detail;
-  if (detail?.value) loadPreset(detail.value);
-});
-
-for (const b of langButtons) {
-  b.addEventListener('click', () => {
-    const next = b.dataset.lang as LangMode;
-    if (next === lang) return;
-    const match = PRESETS.find((p) => p.lang === next);
-    if (match) loadPreset(match.id);
-  });
-}
-
-copyOutBtn.addEventListener('click', () => {
-  if (!lastCopyable) return;
-  void navigator.clipboard.writeText(lastCopyable).then(() => {
-    message?.success('Copied to clipboard');
-  });
-});
-
-shareBtn.addEventListener('click', shareCurrentState);
-
-syncPresets();
-if (!tryRestoreFromHash()) loadPreset(PRESETS[0].id);

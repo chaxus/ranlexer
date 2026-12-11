@@ -1,4 +1,4 @@
-export type LangMode = 'wgsl' | 'js';
+export type LangMode = 'wgsl' | 'ts' | 'js';
 
 export interface Preset {
   id: string;
@@ -91,6 +91,36 @@ fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let base = vec3f(uv, 0.4) * post.exposure;
   return vec4f(applyFog(base, 12.0), 1.0);
 }
+`,
+  },
+  {
+    id: 'ts-strip',
+    lang: 'ts',
+    label: 'TS: Interfaces, Generics & Type Stripping',
+    file: 'geometry.ts',
+    defaultTab: 'strip',
+    code: `import type { Matrix4 } from './math';
+import { clamp } from './utils';
+
+export interface Vec3 {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+export type Axis = 'x' | 'y' | 'z';
+
+export enum Space {
+  Local = 0,
+  World = 1,
+}
+
+export function scaleVec<T extends Vec3>(v: T, factor: number = 1): Vec3 {
+  const k: number = clamp(factor, 0, 10) as number;
+  return { x: v.x * k, y: v.y * k, z: v.z * k } satisfies Vec3;
+}
+
+export const getAxis = (v: Vec3, axis: Axis): number => v[axis]!;
 `,
   },
   {

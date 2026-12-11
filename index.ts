@@ -6,7 +6,22 @@ import { walk } from '@/utils/walk';
 import { Tokenizer } from '@/parser/Tokenizer';
 import { Parser } from '@/parser/Parser';
 import { Generate } from '@/generate/Generate';
+import { generateTs, parseTs, stripTypes, t, tokenizeTs } from '@/ts';
 
-export { parse, generate, build, tokenize, walk, Tokenizer, Parser, Generate };
+export {
+  parse,
+  generate,
+  build,
+  tokenize,
+  walk,
+  Tokenizer,
+  Parser,
+  Generate,
+  parseTs,
+  generateTs,
+  stripTypes,
+  tokenizeTs,
+  t,
+};
 
 export type { Types };

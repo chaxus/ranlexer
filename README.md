@@ -131,6 +131,29 @@ export default defineConfig({
 });
 ```
 
+## TypeScript (`ranlexer/ts`)
+
+Zero-dependency TypeScript tokenizer, recursive-descent TSESTree parser, safe AST factory (`t.*`), code generator, and type stripper (used internally by `generateWgslDts` and `generateWgslPacker` so generated TypeScript never relies on raw string concatenation):
+
+```ts
+import { generateTs, parseTs, stripTypes, t } from 'ranlexer/ts';
+
+const ast = parseTs(
+  'export const add = (a: number, b: number): number => a + b;',
+);
+const js = stripTypes(ast); // 'export const add = (a, b) => a + b;\n'
+
+// Build type-safe TS AST programmatically (identifiers sanitized automatically)
+const program = t.program([
+  t.exportNamed(
+    t.varDecl('const', 'VERSION', t.lit('1.0.0'), {
+      typeNode: t.kwType('string'),
+    }),
+  ),
+]);
+const tsCode = generateTs(program); // 'export const VERSION: string = "1.0.0";\n'
+```
+
 ## JavaScript (`ranlexer`)
 
 `ranlexer` exports the following JavaScript parser and bundler primitives:

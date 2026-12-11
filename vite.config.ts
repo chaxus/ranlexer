@@ -14,6 +14,7 @@ export default defineConfig({
       entry: {
         index: resolve(__dirname, 'index.ts'),
         wgsl: resolve(__dirname, 'src/wgsl/index.ts'),
+        ts: resolve(__dirname, 'src/ts/index.ts'),
         'vite-wgsl': resolve(__dirname, 'src/vite/wgsl.ts'),
       },
       formats: ['es', 'cjs'],

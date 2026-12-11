@@ -10,6 +10,14 @@ import type {
   WgslTypeRef,
 } from './ast';
 import { parseWgsl } from './parser';
+import {
+  type TsPropertySignature,
+  type TsStatement,
+  type TsTypeNode,
+  generateTs,
+  safeIdentName,
+  t,
+} from '../ts/index';
 
 interface TypeSizeAlign {
   align: number;
@@ -304,58 +312,80 @@ export function reflectWgsl(
 }
 
 export function generateWgslDts(reflection: WgslReflection): string {
-  const structEntries = Object.entries(reflection.structs)
-    .map(([name, layout]) => {
-      const fields = layout.fields
-        .map(
-          (f) =>
-            `    readonly ${f.name}: { readonly offset: ${
-              f.offset
-            }; readonly size: ${f.size}; readonly align: ${
-              f.align
-            }; readonly type: ${JSON.stringify(f.type)} };`,
-        )
-        .join('\n');
-      return `  readonly ${name}: {\n    readonly size: ${layout.size};\n    readonly align: ${layout.align};\n    readonly fields: {\n${fields}\n    };\n  };`;
-    })
-    .join('\n');
+  const structProps: TsPropertySignature[] = Object.entries(
+    reflection.structs,
+  ).map(([name, layout]) => {
+    const fieldProps = layout.fields.map((f) =>
+      t.propSig(
+        f.name,
+        t.typeLiteral([
+          t.propSig('offset', t.literalType(f.offset), { readonly: true }),
+          t.propSig('size', t.literalType(f.size), { readonly: true }),
+          t.propSig('align', t.literalType(f.align), { readonly: true }),
+          t.propSig('type', t.literalType(f.type), { readonly: true }),
+        ]),
+        { readonly: true },
+      ),
+    );
+    return t.propSig(
+      name,
+      t.typeLiteral([
+        t.propSig('size', t.literalType(layout.size), { readonly: true }),
+        t.propSig('align', t.literalType(layout.align), { readonly: true }),
+        t.propSig('fields', t.typeLiteral(fieldProps), { readonly: true }),
+      ]),
+      { readonly: true },
+    );
+  });
 
-  const bindingEntries = reflection.bindings
-    .map(
-      (b) =>
-        `  readonly { readonly group: ${b.group}; readonly binding: ${
-          b.binding
-        }; readonly name: ${JSON.stringify(
-          b.name,
-        )}; readonly kind: ${JSON.stringify(
-          b.kind,
-        )}; readonly type: ${JSON.stringify(b.type)} }`,
-    )
-    .join(',\n');
+  const bindingTypes: TsTypeNode[] = reflection.bindings.map((b) =>
+    t.readonlyType(
+      t.typeLiteral([
+        t.propSig('group', t.literalType(b.group), { readonly: true }),
+        t.propSig('binding', t.literalType(b.binding), { readonly: true }),
+        t.propSig('name', t.literalType(b.name), { readonly: true }),
+        t.propSig('kind', t.literalType(b.kind), { readonly: true }),
+        t.propSig('type', t.literalType(b.type), { readonly: true }),
+      ]),
+    ),
+  );
 
-  const entryPointEntries = reflection.entryPoints
-    .map(
-      (e) =>
-        `  readonly { readonly stage: ${JSON.stringify(
-          e.stage,
-        )}; readonly name: ${JSON.stringify(e.name)} }`,
-    )
-    .join(',\n');
+  const entryPointTypes: TsTypeNode[] = reflection.entryPoints.map((e) =>
+    t.readonlyType(
+      t.typeLiteral([
+        t.propSig('stage', t.literalType(e.stage), { readonly: true }),
+        t.propSig('name', t.literalType(e.name), { readonly: true }),
+      ]),
+    ),
+  );
 
-  return [
-    'declare const code: string;',
-    'export default code;',
-    'export declare const structs: {',
-    structEntries,
-    '};',
-    'export declare const bindings: readonly [',
-    bindingEntries,
-    '];',
-    'export declare const entryPoints: readonly [',
-    entryPointEntries,
-    '];',
-    '',
-  ].join('\n');
+  const program = t.program([
+    t.varDecl('const', 'code', null, {
+      declare: true,
+      typeNode: t.kwType('string'),
+    }),
+    t.exportDefault(t.ident('code')),
+    t.exportNamed(
+      t.varDecl('const', 'structs', null, {
+        declare: true,
+        typeNode: t.typeLiteral(structProps),
+      }),
+    ),
+    t.exportNamed(
+      t.varDecl('const', 'bindings', null, {
+        declare: true,
+        typeNode: t.readonlyType(t.tupleType(bindingTypes)),
+      }),
+    ),
+    t.exportNamed(
+      t.varDecl('const', 'entryPoints', null, {
+        declare: true,
+        typeNode: t.readonlyType(t.tupleType(entryPointTypes)),
+      }),
+    ),
+  ]);
+
+  return generateTs(program);
 }
 
 interface ScalarSpec {
@@ -449,81 +479,182 @@ export function generateWgslPacker(reflection: WgslReflection): string {
     return '// No WGSL struct declarations found.\n';
   }
 
-  const blocks: string[] = [];
+  const statements: TsStatement[] = [];
 
-  for (const [name, layout] of entries) {
-    const constName = `${toScreamingSnake(name)}_BYTE_SIZE`;
-    const ifaceLines: string[] = [];
-    const bodyLines: string[] = [];
+  for (const [rawName, layout] of entries) {
+    const safeName = safeIdentName(rawName);
+    const constName = `${toScreamingSnake(safeName)}_BYTE_SIZE`;
+    const dataTypeName = `${safeName}Data`;
+    const packFnName = `pack${safeName}`;
+
+    const ifaceMembers: TsPropertySignature[] = [];
+    const fnBody: TsStatement[] = [
+      t.varDecl(
+        'const',
+        'view',
+        t.newExpr(t.ident('DataView'), [
+          t.ident('target'),
+          t.ident('byteOffset'),
+          t.ident(constName),
+        ]),
+      ),
+    ];
 
     for (const f of layout.fields) {
       const spec = parseFieldPackSpec(f.type);
-      bodyLines.push(
-        `  // ${f.name}: ${f.type} @ offset ${f.offset} (${f.size} B)`,
-      );
+      const comment = `${f.name}: ${f.type} @ offset ${f.offset} (${f.size} B)`;
+      const fieldAccess = t.member(t.ident('data'), t.ident(f.name));
 
       if (spec?.kind === 'scalar') {
-        ifaceLines.push(`  ${f.name}: number;`);
-        bodyLines.push(
-          `  view.${spec.scalar.setter}(${f.offset}, data.${f.name}, true);`,
+        ifaceMembers.push(t.propSig(f.name, t.kwType('number')));
+        fnBody.push(
+          t.exprStmt(
+            t.call(t.member(t.ident('view'), t.ident(spec.scalar.setter)), [
+              t.lit(f.offset),
+              fieldAccess,
+              t.lit(true),
+            ]),
+            comment,
+          ),
         );
       } else if (spec?.kind === 'vec') {
-        const tuple = Array.from({ length: spec.len }, () => 'number').join(
-          ', ',
+        const tuple = t.readonlyType(
+          t.tupleType(
+            Array.from({ length: spec.len }, () => t.kwType('number')),
+          ),
         );
-        ifaceLines.push(
-          `  ${f.name}: readonly [${tuple}] | ${spec.scalar.typedArray};`,
+        ifaceMembers.push(
+          t.propSig(
+            f.name,
+            t.unionType([tuple, t.typeRef(spec.scalar.typedArray)]),
+          ),
         );
         for (let i = 0; i < spec.len; i++) {
           const off = f.offset + i * spec.scalar.bytes;
-          bodyLines.push(
-            `  view.${spec.scalar.setter}(${off}, data.${f.name}[${i}], true);`,
+          fnBody.push(
+            t.exprStmt(
+              t.call(t.member(t.ident('view'), t.ident(spec.scalar.setter)), [
+                t.lit(off),
+                t.member(fieldAccess, t.lit(i), true),
+                t.lit(true),
+              ]),
+              i === 0 ? comment : undefined,
+            ),
           );
         }
       } else if (spec?.kind === 'mat') {
-        ifaceLines.push(
-          `  ${f.name}: readonly number[] | ${spec.scalar.typedArray};`,
+        ifaceMembers.push(
+          t.propSig(
+            f.name,
+            t.unionType([
+              t.readonlyType(t.arrayType(t.kwType('number'))),
+              t.typeRef(spec.scalar.typedArray),
+            ]),
+          ),
         );
-        bodyLines.push(
-          `  for (let c = 0; c < ${spec.cols}; c++) {`,
-          `    for (let r = 0; r < ${spec.rows}; r++) {`,
-          `      view.${spec.scalar.setter}(${f.offset} + c * ${spec.colStride} + r * ${spec.scalar.bytes}, data.${f.name}[c * ${spec.rows} + r], true);`,
-          `    }`,
-          `  }`,
+        const offsetExpr = t.binary(
+          '+',
+          t.binary(
+            '+',
+            t.lit(f.offset),
+            t.binary('*', t.ident('c'), t.lit(spec.colStride)),
+          ),
+          t.binary('*', t.ident('r'), t.lit(spec.scalar.bytes)),
+        );
+        const idxExpr = t.binary(
+          '+',
+          t.binary('*', t.ident('c'), t.lit(spec.rows)),
+          t.ident('r'),
+        );
+        const innerLoop = t.forStmt(
+          t.varDecl('let', 'r', t.lit(0)),
+          t.binary('<', t.ident('r'), t.lit(spec.rows)),
+          t.update('++', t.ident('r')),
+          t.block([
+            t.exprStmt(
+              t.call(t.member(t.ident('view'), t.ident(spec.scalar.setter)), [
+                offsetExpr,
+                t.member(fieldAccess, idxExpr, true),
+                t.lit(true),
+              ]),
+            ),
+          ]),
+        );
+        fnBody.push(
+          t.forStmt(
+            t.varDecl('let', 'c', t.lit(0)),
+            t.binary('<', t.ident('c'), t.lit(spec.cols)),
+            t.update('++', t.ident('c')),
+            t.block([innerLoop]),
+            comment,
+          ),
         );
       } else if (f.type in reflection.structs) {
-        ifaceLines.push(`  ${f.name}: ${f.type}Data;`);
-        bodyLines.push(
-          `  pack${f.type}(data.${f.name}, target, byteOffset + ${f.offset});`,
+        const nestedName = safeIdentName(f.type);
+        ifaceMembers.push(t.propSig(f.name, t.typeRef(`${nestedName}Data`)));
+        fnBody.push(
+          t.exprStmt(
+            t.call(t.ident(`pack${nestedName}`), [
+              fieldAccess,
+              t.ident('target'),
+              t.binary('+', t.ident('byteOffset'), t.lit(f.offset)),
+            ]),
+            comment,
+          ),
         );
       } else {
-        ifaceLines.push(`  ${f.name}: ArrayBufferView;`);
-        bodyLines.push(
-          `  new Uint8Array(target, byteOffset + ${f.offset}, ${f.size}).set(new Uint8Array(data.${f.name}.buffer, data.${f.name}.byteOffset, Math.min(data.${f.name}.byteLength, ${f.size})));`,
+        ifaceMembers.push(t.propSig(f.name, t.typeRef('ArrayBufferView')));
+        fnBody.push(
+          t.exprStmt(
+            t.call(
+              t.member(
+                t.newExpr(t.ident('Uint8Array'), [
+                  t.ident('target'),
+                  t.binary('+', t.ident('byteOffset'), t.lit(f.offset)),
+                  t.lit(f.size),
+                ]),
+                t.ident('set'),
+              ),
+              [
+                t.newExpr(t.ident('Uint8Array'), [
+                  t.member(fieldAccess, t.ident('buffer')),
+                  t.member(fieldAccess, t.ident('byteOffset')),
+                  t.call(t.member(t.ident('Math'), t.ident('min')), [
+                    t.member(fieldAccess, t.ident('byteLength')),
+                    t.lit(f.size),
+                  ]),
+                ]),
+              ],
+            ),
+            comment,
+          ),
         );
       }
     }
 
-    blocks.push(
-      [
-        `export const ${constName} = ${layout.size};`,
-        '',
-        `export interface ${name}Data {`,
-        ...ifaceLines,
-        '}',
-        '',
-        `export function pack${name}(`,
-        `  data: ${name}Data,`,
-        `  target: ArrayBuffer = new ArrayBuffer(${constName}),`,
-        `  byteOffset = 0,`,
-        '): ArrayBuffer {',
-        `  const view = new DataView(target, byteOffset, ${constName});`,
-        ...bodyLines,
-        '  return target;',
-        '}',
-      ].join('\n'),
+    fnBody.push(t.returnStmt(t.ident('target')));
+
+    statements.push(
+      t.exportNamed(t.varDecl('const', constName, t.lit(layout.size))),
+      t.exportNamed(t.interfaceDecl(dataTypeName, ifaceMembers)),
+      t.exportNamed(
+        t.fnDecl(
+          packFnName,
+          [
+            t.param('data', t.typeRef(dataTypeName)),
+            t.param(
+              'target',
+              t.typeRef('ArrayBuffer'),
+              t.newExpr(t.ident('ArrayBuffer'), [t.ident(constName)]),
+            ),
+            t.param('byteOffset', null, t.lit(0)),
+          ],
+          fnBody,
+          { returnType: t.typeRef('ArrayBuffer') },
+        ),
+      ),
     );
   }
 
-  return `${blocks.join('\n\n')}\n`;
+  return generateTs(t.program(statements));
 }

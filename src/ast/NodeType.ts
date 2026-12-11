@@ -345,9 +345,7 @@ export interface ExportAllDeclaration extends Node {
 }
 
 export type ExportDeclaration =
-  | ExportNamedDeclaration
-  | ExportDefaultDeclaration
-  | ExportAllDeclaration;
+  ExportNamedDeclaration | ExportDefaultDeclaration | ExportAllDeclaration;
 
 export interface BinaryExpression extends Node {
   type: NodeType.BinaryExpression;

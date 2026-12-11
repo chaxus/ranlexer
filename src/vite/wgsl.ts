@@ -109,7 +109,7 @@ export function wgslPlugin(options: WgslPluginOptions = {}): Plugin {
       projectRoot = config.root;
       resolvedWeslRoot = explicitWeslRoot
         ? path.resolve(projectRoot, explicitWeslRoot)
-        : (await readWeslRootFromToml(projectRoot)) ?? projectRoot;
+        : ((await readWeslRootFromToml(projectRoot)) ?? projectRoot);
     },
     async load(id) {
       const filePath = stripQuery(id);

@@ -6,12 +6,7 @@ export interface WgslSpan {
 }
 
 export type WgslTokenKind =
-  | 'keyword'
-  | 'ident'
-  | 'number'
-  | 'punct'
-  | 'comment'
-  | 'eof';
+  'keyword' | 'ident' | 'number' | 'punct' | 'comment' | 'eof';
 
 export interface WgslToken extends WgslSpan {
   kind: WgslTokenKind;

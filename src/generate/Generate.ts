@@ -41,14 +41,12 @@ import { RanString } from '@/utils/betterString';
 type IsEqual<A, B> = (A extends B ? true : false) &
   (B extends A ? true : false);
 
-type StatementFunction<T extends Statement = Statement> = IsEqual<
-  T,
-  Statement
-> extends true
-  ? T extends T
-    ? (node: T) => void
-    : never
-  : (node: T) => void;
+type StatementFunction<T extends Statement = Statement> =
+  IsEqual<T, Statement> extends true
+    ? T extends T
+      ? (node: T) => void
+      : never
+    : (node: T) => void;
 
 type GenerateStatement = StatementFunction<Statement>;
 

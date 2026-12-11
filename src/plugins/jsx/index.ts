@@ -7,10 +7,7 @@ import { isWhiteSpace } from '@/utils/char';
 export const ranlexerJsxPlugin = (): Plugins => {
   return {
     name: 'ranlexer-jsx',
-    tokenizer(
-      index: number,
-      source: string,
-    ): Token[] {
+    tokenizer(index: number, source: string): Token[] {
       // JSXOpeningFragment
       // JSXClosingFragment
       // JSXText

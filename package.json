@@ -1,7 +1,7 @@
 {
   "name": "ranlexer",
   "version": "0.2.0",
-  "description": "Zero-dependency WGSL/WESL & JavaScript parser, static linter, W3C Table 15.4.1 struct reflector, and code generator",
+  "description": "Lightweight pure-TypeScript (~10 kB gzip, zero-WASM) WGSL/WESL, TypeScript & JavaScript toolkit: W3C Table 15.4.1 struct reflector, Uniform Buffer writer, static shader linter, CLI, and type stripper",
   "homepage": "https://lexer.chaxus.com/",
   "type": "module",
   "main": "./dist/index.cjs",

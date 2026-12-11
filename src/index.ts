@@ -33,8 +33,8 @@ interface WriteFileInfo {
 
 const existsSync = (dirname: string) => fs.existsSync(dirname);
 
-const createDir = (dirPath: string) =>
-  fs.promises.mkdir(dirPath, { recursive: true });
+const createDir = (filePath: string) =>
+  fs.promises.mkdir(dirname(filePath), { recursive: true });
 /**
  * @description:
  * @param {string} path

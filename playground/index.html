@@ -2,7 +2,20 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta
+      name="theme-color"
+      content="#ffffff"
+      media="(prefers-color-scheme: light)"
+    />
+    <meta
+      name="theme-color"
+      content="#111113"
+      media="(prefers-color-scheme: dark)"
+    />
     <title>ranlexer — WGSL / WESL &amp; JavaScript AST Explorer</title>
     <meta
       name="description"
@@ -85,92 +98,7 @@
     </script>
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand-group">
-        <span class="brand">ranlexer</span>
-        <span class="badge">v0.1.0</span>
-        <div class="seg" role="tablist" aria-label="Language mode">
-          <button
-            type="button"
-            class="seg-btn is-active"
-            data-lang="wgsl"
-            role="tab"
-            aria-selected="true"
-          >
-            WGSL / WESL
-          </button>
-          <button
-            type="button"
-            class="seg-btn"
-            data-lang="js"
-            role="tab"
-            aria-selected="false"
-          >
-            JavaScript
-          </button>
-        </div>
-      </div>
-
-      <div class="controls">
-        <r-select
-          id="preset-select"
-          class="preset-select"
-          placeholder="Select preset"
-        ></r-select>
-        <r-button id="share-btn">Share</r-button>
-        <r-theme-switch id="theme-switch"></r-theme-switch>
-        <a
-          class="gh-link"
-          href="https://github.com/chaxus/ranlexer"
-          target="_blank"
-          rel="noopener"
-        >
-          <r-button>GitHub ↗</r-button>
-        </a>
-      </div>
-    </header>
-
-    <main class="workspace" id="workspace">
-      <section class="pane pane-editor" aria-label="Source code editor">
-        <div class="pane-head">
-          <div class="pane-title-group">
-            <r-state-dot id="parse-dot" state="idle"></r-state-dot>
-            <span class="pane-title" id="editor-label">main.wesl</span>
-          </div>
-          <span class="pane-meta" id="parse-stats">0.0 ms</span>
-        </div>
-        <div class="editor-shell">
-          <pre class="gutter" id="gutter" aria-hidden="true">1</pre>
-          <textarea
-            id="editor"
-            class="editor"
-            spellcheck="false"
-            autocomplete="off"
-            autocorrect="off"
-            autocapitalize="off"
-            aria-label="Source code"
-          ></textarea>
-        </div>
-      </section>
-
-      <div
-        id="resizer"
-        class="resizer"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize editor and output panes"
-        title="Drag to resize · Double-click to reset"
-      ></div>
-
-      <section class="pane pane-output" aria-label="Analysis output">
-        <div class="pane-head pane-head-tabs">
-          <div class="tabs" id="output-tabs" role="tablist"></div>
-          <r-button id="copy-out-btn" class="copy-btn" hidden>Copy</r-button>
-        </div>
-        <div class="output-body" id="output-body"></div>
-      </section>
-    </main>
-
+    <div id="app"></div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

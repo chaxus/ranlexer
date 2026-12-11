@@ -45,6 +45,7 @@ import {
   type WgslStructDecl,
   type WgslStructLayout,
   generateWgslDts,
+  generateWgslPacker,
   linkWesl,
   lintWgsl,
   minifyWgsl,
@@ -86,6 +87,7 @@ type AnalysisResult =
       diags: WgslDiagnostic[];
       refl: WgslReflection;
       dts: string;
+      packer: string;
     }
   | {
       kind: 'js';
@@ -488,7 +490,8 @@ createRoot(() => {
         const refl = reflectWgsl(mod);
         const elapsed = performance.now() - t0;
         const dts = generateWgslDts(refl);
-        return { kind: 'wgsl', src, elapsed, mod, diags, refl, dts };
+        const packer = generateWgslPacker(refl);
+        return { kind: 'wgsl', src, elapsed, mod, diags, refl, dts, packer };
       } catch (err) {
         return {
           kind: 'error',
@@ -967,14 +970,59 @@ createRoot(() => {
                               ),
                           )
                       : null,
+                    structs.length > 0
+                      ? View('r-card')
+                          .class('pg-card')
+                          .attr('heading', 'Uniform Buffer Writer (TypeScript)')
+                          .attr(
+                            'description',
+                            'Zero-dependency DataView packer ready for device.queue.writeBuffer()',
+                          )
+                          .children(
+                            Div()
+                              .attr('slot', 'extra')
+                              .class('card-extra')
+                              .children(
+                                View('r-button')
+                                  .class('card-jump-btn')
+                                  .text('Copy Writer')
+                                  .on('click', () => {
+                                    void copyText(res.packer).then((ok) => {
+                                      if (ok) {
+                                        message?.success(
+                                          'Uniform Buffer writer copied',
+                                        );
+                                      } else {
+                                        message?.error('Failed to copy');
+                                      }
+                                    });
+                                  }),
+                              ),
+                            View('pre').class('code-block').text(res.packer),
+                          )
+                      : null,
                     View('r-card')
                       .class('pg-card')
                       .attr('heading', 'Generated TypeScript Layout (.d.ts)')
                       .children(
-                        Span()
+                        Div()
                           .attr('slot', 'extra')
-                          .class('card-meta')
-                          .text('W3C Table 15.4.1'),
+                          .class('card-extra')
+                          .children(
+                            Span().class('card-meta').text('W3C Table 15.4.1'),
+                            View('r-button')
+                              .class('card-jump-btn')
+                              .text('Copy .d.ts')
+                              .on('click', () => {
+                                void copyText(res.dts).then((ok) => {
+                                  if (ok) {
+                                    message?.success('.d.ts copied');
+                                  } else {
+                                    message?.error('Failed to copy');
+                                  }
+                                });
+                              }),
+                          ),
                         View('pre').class('code-block').text(res.dts),
                       ),
                   ];

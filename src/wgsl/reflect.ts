@@ -357,3 +357,173 @@ export function generateWgslDts(reflection: WgslReflection): string {
     '',
   ].join('\n');
 }
+
+interface ScalarSpec {
+  setter: 'setFloat32' | 'setInt32' | 'setUint32' | 'setFloat16';
+  bytes: number;
+  typedArray: string;
+}
+
+const SCALAR_SPECS: Record<string, ScalarSpec> = {
+  f32: { setter: 'setFloat32', bytes: 4, typedArray: 'Float32Array' },
+  i32: { setter: 'setInt32', bytes: 4, typedArray: 'Int32Array' },
+  u32: { setter: 'setUint32', bytes: 4, typedArray: 'Uint32Array' },
+  f16: { setter: 'setFloat16', bytes: 2, typedArray: 'Uint16Array' },
+};
+
+const SUFFIX_TO_SCALAR: Record<string, string> = {
+  f: 'f32',
+  i: 'i32',
+  u: 'u32',
+  h: 'f16',
+};
+
+function toScreamingSnake(name: string): string {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .toUpperCase();
+}
+
+function parseFieldPackSpec(rawType: string):
+  | { kind: 'scalar'; scalar: ScalarSpec }
+  | { kind: 'vec'; len: number; scalar: ScalarSpec }
+  | {
+      kind: 'mat';
+      cols: number;
+      rows: number;
+      colStride: number;
+      scalar: ScalarSpec;
+    }
+  | null {
+  const t = rawType.replace(/\s+/g, '');
+  if (t in SCALAR_SPECS) {
+    return { kind: 'scalar', scalar: SCALAR_SPECS[t]! };
+  }
+  const atomicMatch = /^atomic<(i32|u32)>$/.exec(t);
+  if (atomicMatch) {
+    return { kind: 'scalar', scalar: SCALAR_SPECS[atomicMatch[1]!]! };
+  }
+  const vecShort = /^vec([234])([fiuh])$/.exec(t);
+  if (vecShort) {
+    const scalarName = SUFFIX_TO_SCALAR[vecShort[2]!]!;
+    return {
+      kind: 'vec',
+      len: Number(vecShort[1]),
+      scalar: SCALAR_SPECS[scalarName]!,
+    };
+  }
+  const vecFull = /^vec([234])<(f32|i32|u32|f16)>$/.exec(t);
+  if (vecFull) {
+    return {
+      kind: 'vec',
+      len: Number(vecFull[1]),
+      scalar: SCALAR_SPECS[vecFull[2]!]!,
+    };
+  }
+  const matShort = /^mat([234])x([234])([fh])$/.exec(t);
+  if (matShort) {
+    const cols = Number(matShort[1]);
+    const rows = Number(matShort[2]);
+    const scalarName = SUFFIX_TO_SCALAR[matShort[3]!]!;
+    const scalar = SCALAR_SPECS[scalarName]!;
+    const colAlign = (rows === 3 ? 4 : rows) * scalar.bytes;
+    const colStride = roundUp(colAlign, rows * scalar.bytes);
+    return { kind: 'mat', cols, rows, colStride, scalar };
+  }
+  const matFull = /^mat([234])x([234])<(f32|f16)>$/.exec(t);
+  if (matFull) {
+    const cols = Number(matFull[1]);
+    const rows = Number(matFull[2]);
+    const scalar = SCALAR_SPECS[matFull[3]!]!;
+    const colAlign = (rows === 3 ? 4 : rows) * scalar.bytes;
+    const colStride = roundUp(colAlign, rows * scalar.bytes);
+    return { kind: 'mat', cols, rows, colStride, scalar };
+  }
+  return null;
+}
+
+export function generateWgslPacker(reflection: WgslReflection): string {
+  const entries = Object.entries(reflection.structs);
+  if (entries.length === 0) {
+    return '// No WGSL struct declarations found.\n';
+  }
+
+  const blocks: string[] = [];
+
+  for (const [name, layout] of entries) {
+    const constName = `${toScreamingSnake(name)}_BYTE_SIZE`;
+    const ifaceLines: string[] = [];
+    const bodyLines: string[] = [];
+
+    for (const f of layout.fields) {
+      const spec = parseFieldPackSpec(f.type);
+      bodyLines.push(
+        `  // ${f.name}: ${f.type} @ offset ${f.offset} (${f.size} B)`,
+      );
+
+      if (spec?.kind === 'scalar') {
+        ifaceLines.push(`  ${f.name}: number;`);
+        bodyLines.push(
+          `  view.${spec.scalar.setter}(${f.offset}, data.${f.name}, true);`,
+        );
+      } else if (spec?.kind === 'vec') {
+        const tuple = Array.from({ length: spec.len }, () => 'number').join(
+          ', ',
+        );
+        ifaceLines.push(
+          `  ${f.name}: readonly [${tuple}] | ${spec.scalar.typedArray};`,
+        );
+        for (let i = 0; i < spec.len; i++) {
+          const off = f.offset + i * spec.scalar.bytes;
+          bodyLines.push(
+            `  view.${spec.scalar.setter}(${off}, data.${f.name}[${i}], true);`,
+          );
+        }
+      } else if (spec?.kind === 'mat') {
+        ifaceLines.push(
+          `  ${f.name}: readonly number[] | ${spec.scalar.typedArray};`,
+        );
+        bodyLines.push(
+          `  for (let c = 0; c < ${spec.cols}; c++) {`,
+          `    for (let r = 0; r < ${spec.rows}; r++) {`,
+          `      view.${spec.scalar.setter}(${f.offset} + c * ${spec.colStride} + r * ${spec.scalar.bytes}, data.${f.name}[c * ${spec.rows} + r], true);`,
+          `    }`,
+          `  }`,
+        );
+      } else if (f.type in reflection.structs) {
+        ifaceLines.push(`  ${f.name}: ${f.type}Data;`);
+        bodyLines.push(
+          `  pack${f.type}(data.${f.name}, target, byteOffset + ${f.offset});`,
+        );
+      } else {
+        ifaceLines.push(`  ${f.name}: ArrayBufferView;`);
+        bodyLines.push(
+          `  new Uint8Array(target, byteOffset + ${f.offset}, ${f.size}).set(new Uint8Array(data.${f.name}.buffer, data.${f.name}.byteOffset, Math.min(data.${f.name}.byteLength, ${f.size})));`,
+        );
+      }
+    }
+
+    blocks.push(
+      [
+        `export const ${constName} = ${layout.size};`,
+        '',
+        `export interface ${name}Data {`,
+        ...ifaceLines,
+        '}',
+        '',
+        `export function pack${name}(`,
+        `  data: ${name}Data,`,
+        `  target: ArrayBuffer = new ArrayBuffer(${constName}),`,
+        `  byteOffset = 0,`,
+        '): ArrayBuffer {',
+        `  const view = new DataView(target, byteOffset, ${constName});`,
+        ...bodyLines,
+        '  return target;',
+        '}',
+      ].join('\n'),
+    );
+  }
+
+  return `${blocks.join('\n\n')}\n`;
+}

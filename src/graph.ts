@@ -115,10 +115,8 @@ export class Graph {
     }
     analyzeModule(entryModule);
     if (cyclePathList.length) {
-      cyclePathList.forEach((paths) => {
-        console.log(paths);
-      });
-      process.exit(1);
+      const formatted = cyclePathList.map((p) => p.join(' -> ')).join('; ');
+      throw new Error(`Circular dependency detected: ${formatted}`);
     }
     return orderedModules;
   }

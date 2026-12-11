@@ -760,7 +760,7 @@ createRoot(() => {
         .class('brand-group')
         .children(
           Span().class('brand').text('ranlexer'),
-          Span().class('badge').text('v0.1.0'),
+          Span().class('badge').text('v0.2.0'),
           View('r-tabs')
             .class('pg-tabs-bar lang-tabs')
             .attr('type', 'segment')

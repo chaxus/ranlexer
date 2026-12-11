@@ -6,5 +6,5 @@ export {
   type TsToken,
   type TsTokenKind,
 } from './tokenizer';
-export { parseTs } from './parser';
+export { parseTs, parseTsWithRecovery } from './parser';
 export { generateTs, stripTypes, type GenerateTsOptions } from './codegen';

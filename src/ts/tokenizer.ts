@@ -4,6 +4,7 @@ export type TsTokenKind =
   | 'number'
   | 'string'
   | 'template'
+  | 'regex'
   | 'punct'
   | 'comment'
   | 'eof';
@@ -59,9 +60,13 @@ export const TS_KEYWORDS = new Set([
   'number',
   'object',
   'of',
+  'private',
+  'protected',
+  'public',
   'readonly',
   'return',
   'satisfies',
+  'static',
   'string',
   'switch',
   'symbol',
@@ -196,6 +201,63 @@ export function tokenizeTs(
         });
       }
       continue;
+    }
+
+    // Regex literal when `/` appears in expression-start position
+    if (ch === '/' && source[pos + 1] !== '/' && source[pos + 1] !== '*') {
+      const prev = tokens[tokens.length - 1];
+      const canStartRegex =
+        !prev ||
+        (prev.kind === 'punct' &&
+          prev.value !== ')' &&
+          prev.value !== ']' &&
+          prev.value !== '}' &&
+          prev.value !== '++' &&
+          prev.value !== '--') ||
+        (prev.kind === 'keyword' &&
+          (prev.value === 'return' ||
+            prev.value === 'throw' ||
+            prev.value === 'case' ||
+            prev.value === 'typeof' ||
+            prev.value === 'in' ||
+            prev.value === 'of' ||
+            prev.value === 'new'));
+      if (canStartRegex) {
+        const savedPos = pos;
+        const savedLine = line;
+        const savedCol = col;
+        advance(); // '/'
+        let inClass = false;
+        let closed = false;
+        while (pos < len && source[pos] !== '\n') {
+          const c = advance();
+          if (c === '\\' && pos < len) {
+            advance();
+          } else if (c === '[') {
+            inClass = true;
+          } else if (c === ']') {
+            inClass = false;
+          } else if (c === '/' && !inClass) {
+            closed = true;
+            break;
+          }
+        }
+        if (closed) {
+          while (pos < len && isIdentStart(source[pos])) advance();
+          tokens.push({
+            kind: 'regex',
+            value: source.slice(start, pos),
+            start,
+            end: pos,
+            line: startLine,
+            column: startCol,
+          });
+          continue;
+        }
+        pos = savedPos;
+        line = savedLine;
+        col = savedCol;
+      }
     }
 
     // String literal

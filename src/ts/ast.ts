@@ -28,11 +28,17 @@ export type TsStatement =
   | TsExportAllDeclaration
   | TsVariableDeclaration
   | TsFunctionDeclaration
+  | TsClassDeclaration
   | TsInterfaceDeclaration
   | TsTypeAliasDeclaration
   | TsEnumDeclaration
   | TsReturnStatement
+  | TsThrowStatement
+  | TsBreakStatement
+  | TsContinueStatement
   | TsIfStatement
+  | TsSwitchStatement
+  | TsTryStatement
   | TsForStatement
   | TsWhileStatement
   | TsBlockStatement
@@ -196,6 +202,91 @@ export interface TsWhileStatement extends TsNodeBase {
   type: 'WhileStatement';
   test: TsExpression;
   body: TsStatement;
+}
+
+export interface TsThrowStatement extends TsNodeBase {
+  type: 'ThrowStatement';
+  argument: TsExpression;
+}
+
+export interface TsBreakStatement extends TsNodeBase {
+  type: 'BreakStatement';
+  label?: TsIdentifier | null;
+}
+
+export interface TsContinueStatement extends TsNodeBase {
+  type: 'ContinueStatement';
+  label?: TsIdentifier | null;
+}
+
+export interface TsSwitchCase extends TsNodeBase {
+  type: 'SwitchCase';
+  test: TsExpression | null;
+  consequent: TsStatement[];
+}
+
+export interface TsSwitchStatement extends TsNodeBase {
+  type: 'SwitchStatement';
+  discriminant: TsExpression;
+  cases: TsSwitchCase[];
+}
+
+export interface TsCatchClause extends TsNodeBase {
+  type: 'CatchClause';
+  param: TsIdentifier | null;
+  body: TsBlockStatement;
+}
+
+export interface TsTryStatement extends TsNodeBase {
+  type: 'TryStatement';
+  block: TsBlockStatement;
+  handler: TsCatchClause | null;
+  finalizer: TsBlockStatement | null;
+}
+
+export interface TsClassProperty extends TsNodeBase {
+  type: 'PropertyDefinition';
+  key: TsIdentifier | TsLiteral;
+  accessibility?: 'public' | 'private' | 'protected';
+  readonly?: boolean;
+  static?: boolean;
+  typeAnnotation?: TsTypeAnnotation | null;
+  value?: TsExpression | null;
+}
+
+export interface TsMethodDefinition extends TsNodeBase {
+  type: 'MethodDefinition';
+  key: TsIdentifier | TsLiteral;
+  kind: 'constructor' | 'method' | 'get' | 'set';
+  accessibility?: 'public' | 'private' | 'protected';
+  static?: boolean;
+  async?: boolean;
+  params: TsParameter[];
+  returnType?: TsTypeAnnotation | null;
+  body: TsBlockStatement;
+}
+
+export interface TsClassDeclaration extends TsNodeBase {
+  type: 'ClassDeclaration';
+  id: TsIdentifier | null;
+  declare?: boolean;
+  typeParameters?: TsTypeParameterDeclaration | null;
+  superClass?: TsIdentifier | null;
+  implements?: TsTypeReference[];
+  body: Array<TsClassProperty | TsMethodDefinition>;
+}
+
+export interface TsParseError {
+  message: string;
+  line: number;
+  column: number;
+  start: number;
+  end: number;
+}
+
+export interface TsParseResult {
+  program: TsProgram;
+  errors: TsParseError[];
 }
 
 export interface TsExpressionStatement extends TsNodeBase {

@@ -1,6 +1,11 @@
 import type {
   TsArrowFunctionExpression,
   TsBlockStatement,
+  TsBreakStatement,
+  TsCatchClause,
+  TsClassDeclaration,
+  TsClassProperty,
+  TsContinueStatement,
   TsEnumDeclaration,
   TsEnumMember,
   TsExportAllDeclaration,
@@ -19,12 +24,19 @@ import type {
   TsInterfaceDeclaration,
   TsKeywordTypeName,
   TsLiteral,
+  TsMethodDefinition,
   TsObjectProperty,
   TsParameter,
+  TsParseError,
+  TsParseResult,
   TsProgram,
   TsPropertySignature,
   TsReturnStatement,
   TsStatement,
+  TsSwitchCase,
+  TsSwitchStatement,
+  TsThrowStatement,
+  TsTryStatement,
   TsTypeAliasDeclaration,
   TsTypeAnnotation,
   TsTypeNode,
@@ -201,12 +213,61 @@ class TsParser {
     return { type: 'Program', body, start, end };
   }
 
+  parseProgramWithRecovery(): TsParseResult {
+    const start = this.peek().start;
+    const body: TsStatement[] = [];
+    const errors: TsParseError[] = [];
+    while (!this.isEof()) {
+      if (this.match(';')) continue;
+      const beforePos = this.pos;
+      try {
+        body.push(this.parseStatement());
+      } catch (err) {
+        const tok = this.peek();
+        errors.push({
+          message: err instanceof Error ? err.message : String(err),
+          line: tok.line,
+          column: tok.column,
+          start: tok.start,
+          end: tok.end,
+        });
+        // Synchronize to next statement boundary
+        if (this.pos === beforePos) this.advance();
+        while (!this.isEof()) {
+          const cur = this.peek().value;
+          if (cur === ';') {
+            this.advance();
+            break;
+          }
+          if (
+            cur === '}' ||
+            cur === 'export' ||
+            cur === 'import' ||
+            cur === 'function' ||
+            cur === 'class' ||
+            cur === 'interface' ||
+            cur === 'const' ||
+            cur === 'let' ||
+            cur === 'var'
+          ) {
+            if (cur === '}') this.advance();
+            break;
+          }
+          this.advance();
+        }
+      }
+    }
+    const end = this.peek().end;
+    return { program: { type: 'Program', body, start, end }, errors };
+  }
+
   private parseStatement(): TsStatement {
     const tok = this.peek();
 
     if (tok.value === 'import') return this.parseImport();
     if (tok.value === 'export') return this.parseExport();
     if (tok.value === 'declare') return this.parseDeclaredStatement();
+    if (tok.value === 'class') return this.parseClass(false);
     if (tok.value === 'interface') return this.parseInterface(false);
     if (tok.value === 'type' && this.isTypeAliasStart())
       return this.parseTypeAlias(false);
@@ -225,7 +286,12 @@ class TsParser {
       return this.parseFunctionDeclaration(false);
     }
     if (tok.value === 'return') return this.parseReturn();
+    if (tok.value === 'throw') return this.parseThrow();
+    if (tok.value === 'break') return this.parseBreak();
+    if (tok.value === 'continue') return this.parseContinue();
     if (tok.value === 'if') return this.parseIf();
+    if (tok.value === 'switch') return this.parseSwitch();
+    if (tok.value === 'try') return this.parseTry();
     if (tok.value === 'for') return this.parseFor();
     if (tok.value === 'while') return this.parseWhile();
     if (tok.value === '{') return this.parseBlock();
@@ -268,6 +334,8 @@ class TsParser {
       (tok.value === 'async' && this.check('function', 1))
     ) {
       stmt = this.parseFunctionDeclaration(true);
+    } else if (tok.value === 'class') {
+      stmt = this.parseClass(true);
     } else if (tok.value === 'interface') {
       stmt = this.parseInterface(true);
     } else if (tok.value === 'type') {
@@ -743,6 +811,204 @@ class TsParser {
     this.expect(')');
     const body = this.parseStatement();
     return { type: 'WhileStatement', test, body, start, end: body.end };
+  }
+
+  private parseThrow(): TsThrowStatement {
+    const start = this.expect('throw').start;
+    const argument = this.parseExpression();
+    this.eatSemi();
+    return {
+      type: 'ThrowStatement',
+      argument,
+      start,
+      end: argument.end,
+    };
+  }
+
+  private parseBreak(): TsBreakStatement {
+    const tok = this.expect('break');
+    this.eatSemi();
+    return { type: 'BreakStatement', start: tok.start, end: tok.end };
+  }
+
+  private parseContinue(): TsContinueStatement {
+    const tok = this.expect('continue');
+    this.eatSemi();
+    return { type: 'ContinueStatement', start: tok.start, end: tok.end };
+  }
+
+  private parseSwitch(): TsSwitchStatement {
+    const start = this.expect('switch').start;
+    this.expect('(');
+    const discriminant = this.parseExpression();
+    this.expect(')');
+    this.expect('{');
+    const cases: TsSwitchCase[] = [];
+    while (!this.isEof() && !this.check('}')) {
+      const cStart = this.peek().start;
+      let test: TsExpression | null = null;
+      if (this.match('case')) {
+        test = this.parseExpression();
+        this.expect(':');
+      } else {
+        this.expect('default');
+        this.expect(':');
+      }
+      const consequent: TsStatement[] = [];
+      while (
+        !this.isEof() &&
+        !this.check('case') &&
+        !this.check('default') &&
+        !this.check('}')
+      ) {
+        if (this.match(';')) continue;
+        consequent.push(this.parseStatement());
+      }
+      cases.push({
+        type: 'SwitchCase',
+        test,
+        consequent,
+        start: cStart,
+        end: consequent[consequent.length - 1]?.end ?? cStart,
+      });
+    }
+    const close = this.expect('}');
+    return {
+      type: 'SwitchStatement',
+      discriminant,
+      cases,
+      start,
+      end: close.end,
+    };
+  }
+
+  private parseTry(): TsTryStatement {
+    const start = this.expect('try').start;
+    const block = this.parseBlock();
+    let handler: TsCatchClause | null = null;
+    if (this.match('catch')) {
+      const cStart = this.tokens[this.pos - 1]!.start;
+      let param: TsIdentifier | null = null;
+      if (this.match('(')) {
+        param = this.parseIdent();
+        if (this.check(':')) param.typeAnnotation = this.parseTypeAnnotation();
+        this.expect(')');
+      }
+      const body = this.parseBlock();
+      handler = {
+        type: 'CatchClause',
+        param,
+        body,
+        start: cStart,
+        end: body.end,
+      };
+    }
+    const finalizer = this.match('finally') ? this.parseBlock() : null;
+    return {
+      type: 'TryStatement',
+      block,
+      handler,
+      finalizer,
+      start,
+      end: finalizer?.end ?? handler?.end ?? block.end,
+    };
+  }
+
+  private parseClass(isDeclare: boolean): TsClassDeclaration {
+    const start = this.expect('class').start;
+    const id = this.peek().kind === 'ident' ? this.parseIdent() : null;
+    const typeParameters = this.check('<')
+      ? this.parseTypeParameterDeclaration()
+      : null;
+    const superClass = this.match('extends') ? this.parseIdent() : null;
+    const implementsList: TsTypeReference[] = [];
+    if (this.match('implements')) {
+      do {
+        implementsList.push(this.parseTypeReference());
+      } while (this.match(','));
+    }
+    this.expect('{');
+    const body: Array<TsClassProperty | TsMethodDefinition> = [];
+    while (!this.isEof() && !this.check('}')) {
+      if (this.match(';')) continue;
+      const mStart = this.peek().start;
+      let accessibility: 'public' | 'private' | 'protected' | undefined;
+      if (
+        this.check('public') ||
+        this.check('private') ||
+        this.check('protected')
+      ) {
+        accessibility = this.advance().value as
+          'public' | 'private' | 'protected';
+      }
+      const isStatic = this.match('static');
+      const isReadonly = this.match('readonly');
+      const isAsync = this.match('async');
+      let kind: 'constructor' | 'method' | 'get' | 'set' = 'method';
+      if (
+        (this.check('get') || this.check('set')) &&
+        !this.check('(', 1) &&
+        !this.check(':', 1) &&
+        !this.check('=', 1)
+      ) {
+        kind = this.advance().value as 'get' | 'set';
+      }
+      const key =
+        this.peek().kind === 'string'
+          ? this.parseStringLiteral()
+          : this.parseIdent();
+      if (key.type === 'Identifier' && key.name === 'constructor') {
+        kind = 'constructor';
+      }
+
+      if (this.check('(')) {
+        const params = this.parseParams();
+        const returnType = this.check(':') ? this.parseTypeAnnotation() : null;
+        const mBody = this.parseBlock();
+        body.push({
+          type: 'MethodDefinition',
+          key,
+          kind,
+          ...(accessibility ? { accessibility } : {}),
+          ...(isStatic ? { static: true } : {}),
+          ...(isAsync ? { async: true } : {}),
+          params,
+          ...(returnType ? { returnType } : {}),
+          body: mBody,
+          start: mStart,
+          end: mBody.end,
+        });
+      } else {
+        const typeAnnotation = this.check(':')
+          ? this.parseTypeAnnotation()
+          : null;
+        const value = this.match('=') ? this.parseExpression() : null;
+        this.eatSemi();
+        body.push({
+          type: 'PropertyDefinition',
+          key,
+          ...(accessibility ? { accessibility } : {}),
+          ...(isReadonly ? { readonly: true } : {}),
+          ...(isStatic ? { static: true } : {}),
+          ...(typeAnnotation ? { typeAnnotation } : {}),
+          ...(value ? { value } : {}),
+          start: mStart,
+          end: value?.end ?? typeAnnotation?.end ?? key.end,
+        });
+      }
+    }
+    const close = this.expect('}');
+    return {
+      type: 'ClassDeclaration',
+      id,
+      ...(isDeclare ? { declare: true } : {}),
+      ...(typeParameters ? { typeParameters } : {}),
+      ...(superClass ? { superClass } : {}),
+      ...(implementsList.length ? { implements: implementsList } : {}),
+      body,
+      start,
+      end: close.end,
+    };
   }
 
   // ─── Types ──────────────────────────────────────────────────────────────────
@@ -1330,11 +1596,15 @@ class TsParser {
       };
     }
 
-    if (tok.kind === 'string' || tok.kind === 'template') {
+    if (
+      tok.kind === 'string' ||
+      tok.kind === 'template' ||
+      tok.kind === 'regex'
+    ) {
       this.advance();
       return {
         type: 'Literal',
-        value: unquoteString(tok.value),
+        value: tok.kind === 'regex' ? tok.value : unquoteString(tok.value),
         raw: tok.value,
         start: tok.start,
         end: tok.end,
@@ -1442,4 +1712,9 @@ class TsParser {
 export function parseTs(source: string): TsProgram {
   const tokens = tokenizeTs(source);
   return new TsParser(tokens).parseProgram();
+}
+
+export function parseTsWithRecovery(source: string): TsParseResult {
+  const tokens = tokenizeTs(source);
+  return new TsParser(tokens).parseProgramWithRecovery();
 }

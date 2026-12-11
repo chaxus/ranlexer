@@ -6,6 +6,9 @@
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
+  "bin": {
+    "ranlexer": "./dist/cli.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -42,6 +45,7 @@
     "dev:playground": "vite --config vite.playground.config.ts",
     "build:playground": "vite build --config vite.playground.config.ts",
     "test": "npm run format && vitest run",
+    "bench": "node bench/run.mjs",
     "lint": "sh ./bin/lint.sh",
     "clean": "sh ./bin/clean.sh",
     "lint:ts": "oxlint .",

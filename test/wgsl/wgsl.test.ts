@@ -348,4 +348,26 @@ describe('ranlexer/wgsl Uniform Buffer packer codegen', () => {
     // u32 scalar at offset 64
     expect(packer).toContain('view.setUint32(64, data.flags, true);');
   });
+
+  it('catches uniform-array-stride-16 and no-duplicate-entry-point diagnostics', () => {
+    const src = `
+      struct BadUniformArray {
+        weights: array<f32, 4>,
+        okVecs: array<vec4f, 2>,
+      }
+      @group(0) @binding(0) var<uniform> u: BadUniformArray;
+
+      @fragment
+      fn fs_main() -> @location(0) vec4f { return vec4f(1.0); }
+
+      @fragment
+      fn fs_main() -> @location(0) vec4f { return vec4f(0.0); }
+    `;
+    const diags = lintWgsl(src);
+    expect(diags.some((d) => d.rule === 'uniform-array-stride-16')).toBe(true);
+    expect(diags.some((d) => d.rule === 'no-duplicate-entry-point')).toBe(true);
+    expect(
+      diags.find((d) => d.rule === 'uniform-array-stride-16')?.message,
+    ).toContain('stride 4 B');
+  });
 });

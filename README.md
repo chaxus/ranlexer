@@ -1,5 +1,7 @@
 # ranlexer
 
+English | [简体中文](./README.zh-CN.md)
+
 Lightweight, pure-TypeScript, zero-WASM **WGSL/WESL, TypeScript & JavaScript** toolkit — W3C Table 15.4.1 struct layout reflector, Uniform Buffer writer generator, static shader linter, WESL linker, CLI, and TypeScript type stripper.
 
 > **Why pure TypeScript (~10 kB gzip)?**  

@@ -1,17 +1,23 @@
 # ranlexer
 
-> Zero-dependency WGSL/WESL and JavaScript parser, W3C Table 15.4.1 16-byte struct layout reflector, static shader linter, WESL conditional compiler, and interactive online AST explorer.
+> Lightweight, pure-TypeScript, zero-WASM WGSL/WESL, TypeScript & JavaScript toolkit — W3C Table 15.4.1 16-byte struct layout reflector, Uniform Buffer writer generator, static shader linter, WESL conditional linker, TypeScript type stripper, CLI, and interactive multi-device Playground.
 
 - Live Playground: https://lexer.chaxus.com/
 - Source Code: https://github.com/chaxus/ranlexer
 - npm Package: https://www.npmjs.com/package/ranlexer
 - Author: chaxus (https://chaxus.com/)
-- Architecture Essay: https://chaxus.com/notes/js-parser/
+- WebGPU Engineering Essay: https://chaxus.com/notes/cordon/
+- JS Parser Essay: https://chaxus.com/notes/js-parser/
 - Related WebGPU Project: Cordon (https://cordon.chaxus.com/)
+
+## Positioning
+
+Pure TypeScript (~10 kB gzip per subpath), zero runtime dependencies for browser/Edge/Vite usage, zero WASM startup overhead, `< 1 ms` per shader (`214 MB/s` struct reflection, `130 MB/s` static linting).
 
 ## Core Capabilities
 
-- **WGSL / WESL Parser & Linter (`ranlexer/wgsl`)**: Tokenizes and parses WebGPU Shading Language and WESL extensions with static diagnostics and unused-binding checks.
-- **16-Byte Struct Layout Reflection**: Computes uniform/storage buffer byte offsets, alignment, and stride strictly per W3C WGSL Table 15.4.1.
-- **Vite WGSL Plugin (`ranlexer/vite-wgsl`)**: Build-time conditional compilation and shader validation for WebGPU projects.
-- **JavaScript Parser & Generator (`ranlexer`)**: Lightweight JS tokenizer, AST parser, and code generator with zero runtime dependencies.
+- **WGSL / WESL Toolkit (`ranlexer/wgsl`)**: Spec-compliant tokenizer, parser, W3C Table 15.4.1 16-byte struct layout reflector, AST-backed `.d.ts` and `DataView` Uniform Buffer writer (`generateWgslPacker`), static linter (`no-reverse-smoothstep`, `uniform-array-stride-16`, `no-struct-shadowing`, `no-duplicate-binding`, `no-duplicate-entry-point`), WESL `@if` conditional linker/DCE, token minifier, and official `wesl-plugin` extension (`ranlexerReflectExtension`).
+- **TypeScript Compiler (`ranlexer/ts`)**: Zero-dependency TS tokenizer, recursive-descent TSESTree parser with `parseTsWithRecovery`, safe AST factory (`t.*`), code generator (`generateTs`), and type stripper (`stripTypes`).
+- **Vite WGSL Plugin (`ranlexer/vite-wgsl`)**: Production minification, build-time static linting, and `.wgsl.d.ts` generation for WebGPU projects.
+- **CLI (`npx ranlexer`)**: `lint`, `reflect [--dts|--packer|--json]`, `minify`, and `strip` commands.
+- **JavaScript Parser & Bundler (`ranlexer`, `ranlexer/bundler`)**: Browser-safe JS parser, codegen, re-entrant `walk()`, and standalone Node bundler.

@@ -1,6 +1,9 @@
 # ranlexer
 
-Zero-dependency WGSL/WESL & JavaScript parser, W3C Table 15.4.1 struct layout reflector, static linter, and code generator.
+Lightweight, pure-TypeScript, zero-WASM **WGSL/WESL, TypeScript & JavaScript** toolkit — W3C Table 15.4.1 struct layout reflector, Uniform Buffer writer generator, static shader linter, WESL linker, CLI, and TypeScript type stripper.
+
+> **Why pure TypeScript (~10 kB gzip)?**  
+> Native/WASM toolchains (`tint`, `naga`, `oxc`) lead on raw multi-megabyte throughput, but ship heavy binaries or require async WASM instantiation. `ranlexer` targets the sweet spot for **browsers, Vite plugins, Edge runtimes, and WebGPU apps**: zero runtime dependencies, zero WASM cold start, identical behavior in browser & Node, and `< 1 ms` full shader reflection + linting (`214 MB/s` reflection, `130 MB/s` linting).
 
 ---
 
@@ -16,9 +19,9 @@ Try WGSL/WESL & JavaScript parsing directly in the browser (responsive across de
 
 - **WGSL 16-Byte Alignment Ruler**: visualize W3C Table 15.4.1 field offsets, implicit padding holes, and generated `.d.ts`
 - **One-Click Uniform Buffer Writer**: generate zero-dependency TypeScript `DataView` packers ready for `device.queue.writeBuffer()`
-- **Static Shader Linter**: inspect reverse `smoothstep`, struct shadowing, and duplicate `@group/@binding` diagnostics with source jump
+- **Static Shader Linter**: inspect reverse `smoothstep`, `uniform` 16-byte array stride violations, struct shadowing, duplicate `@group/@binding`, and duplicate entry points with live gutter markers and source jump
 - **WESL `@if` Conditional Linker & Minifier**: toggle condition flags live and inspect dead-code elimination
-- **JavaScript AST & Codegen**: inspect recursive-descent AST nodes and tokens with reverse source highlighting
+- **TypeScript & JavaScript AST / Type Stripping**: inspect TSESTree/ESTree AST nodes, strip TS types to runnable JS, and explore tokens with zero-dependency syntax highlighting
 
 ### Spot 16-Byte Alignment Holes & Generate Buffer Writers
 
@@ -57,6 +60,30 @@ export function packBadUniform(
 npm install ranlexer
 ```
 
+### Footprint & Benchmarks
+
+Runs in browsers, Vite, Node.js, and Cloudflare Workers with zero WASM overhead (`pnpm run bench`):
+
+| Entrypoint / Operation          | Size (gzip) / Throughput    | Notes                                                                                    |
+| ------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------- |
+| `ranlexer` (root, browser-safe) | `3.77 kB` gzip              | JS parser, codegen, re-entrant `walk`, TS exports                                        |
+| `ranlexer/wgsl`                 | `9.70 kB` gzip              | Tokenizer, parser, reflector, linter, WESL linker, minifier, AST-backed `.d.ts` & packer |
+| `ranlexer/ts`                   | `11.45 kB` gzip             | TS tokenizer, TSESTree parser + recovery, `t.*` factory, codegen, `stripTypes`           |
+| `ranlexer` CLI (`dist/cli.js`)  | `1.02 kB` gzip              | `lint`, `reflect`, `minify`, `strip`                                                     |
+| `reflectWgsl` / `lintWgsl`      | `214.7 MB/s` / `130.0 MB/s` | `0.042 ms` / `0.070 ms` avg on 9.3 KB WGSL                                               |
+| `parseWgsl` / `stripTypes`      | `21.9 MB/s` / `11.5 MB/s`   | `0.413 ms` / `0.705 ms` avg                                                              |
+
+## CLI (`npx ranlexer`)
+
+```console
+npx ranlexer lint shaders/*.wgsl               # static lint (exits 1 on errors)
+npx ranlexer reflect shader.wgsl --packer      # emit TypeScript DataView Uniform Buffer writer
+npx ranlexer reflect shader.wgsl --dts         # emit TypeScript .d.ts layout declarations
+npx ranlexer reflect shader.wgsl --json        # emit W3C Table 15.4.1 reflection JSON
+npx ranlexer minify shader.wgsl                # spec-compliant WGSL minifier
+npx ranlexer strip src/geometry.ts             # strip TypeScript types to JavaScript
+```
+
 ## WGSL (`ranlexer/wgsl` & `ranlexer/vite-wgsl`)
 
 Zero-dependency WGSL/WESL tokenizer, parser, struct layout reflector (W3C Table 15.4.1 alignment/offset/size), token-based minifier, static linter, and Vite plugin.
@@ -82,7 +109,7 @@ const linked = linkWesl({
 });
 const mod = parseWgsl(linked.code);
 const reflection = reflectWgsl(mod); // structs (byte offsets/sizes/align), @group/@binding, entryPoints
-const diagnostics = lintWgsl(mod); // no-reverse-smoothstep, no-struct-shadowing, no-duplicate-binding
+const diagnostics = lintWgsl(mod); // no-reverse-smoothstep, uniform-array-stride-16, no-struct-shadowing, no-duplicate-binding, no-duplicate-entry-point
 const minified = minifyWgsl(linked.code); // spec-compliant token minifier (handles nested /* /* */ */)
 const dts = generateWgslDts(reflection);
 const packer = generateWgslPacker(reflection); // zero-dependency DataView Uniform Buffer writer
@@ -133,25 +160,34 @@ export default defineConfig({
 
 ## TypeScript (`ranlexer/ts`)
 
-Zero-dependency TypeScript tokenizer, recursive-descent TSESTree parser, safe AST factory (`t.*`), code generator, and type stripper (used internally by `generateWgslDts` and `generateWgslPacker` so generated TypeScript never relies on raw string concatenation):
+Zero-dependency TypeScript tokenizer, recursive-descent TSESTree parser (with `parseTsWithRecovery` error recovery, `class`, `try/catch/finally`, `switch`, regex literals, generics, `as`/`satisfies`/`!`), safe AST factory (`t.*`), code generator, and type stripper (used internally by `generateWgslDts` and `generateWgslPacker` so generated TypeScript never relies on raw string concatenation):
 
 ```ts
-import { generateTs, parseTs, stripTypes, t } from 'ranlexer/ts';
+import {
+  generateTs,
+  parseTs,
+  parseTsWithRecovery,
+  stripTypes,
+  t,
+} from 'ranlexer/ts';
 
 const ast = parseTs(
   'export const add = (a: number, b: number): number => a + b;',
 );
 const js = stripTypes(ast); // 'export const add = (a, b) => a + b;\n'
+const { program: partial, errors } = parseTsWithRecovery(
+  'const x = ; const ok = 1;',
+);
 
 // Build type-safe TS AST programmatically (identifiers sanitized automatically)
 const program = t.program([
   t.exportNamed(
-    t.varDecl('const', 'VERSION', t.lit('1.0.0'), {
+    t.varDecl('const', 'VERSION', t.lit('0.2.0'), {
       typeNode: t.kwType('string'),
     }),
   ),
 ]);
-const tsCode = generateTs(program); // 'export const VERSION: string = "1.0.0";\n'
+const tsCode = generateTs(program); // 'export const VERSION: string = "0.2.0";\n'
 ```
 
 ## JavaScript (`ranlexer`)

@@ -39,6 +39,14 @@ import {
 import { generate } from '../src/generate';
 import { parse, tokenize } from '../src/parser';
 import {
+  type TsProgram,
+  type TsToken,
+  generateTs,
+  parseTs,
+  stripTypes,
+  tokenizeTs,
+} from '../src/ts/index';
+import {
   type WgslDiagnostic,
   type WgslModule,
   type WgslReflection,
@@ -72,6 +80,13 @@ const WGSL_TABS: TabDef[] = [
   { id: 'wesl', label: 'WESL & Minify' },
 ];
 
+const TS_TABS: TabDef[] = [
+  { id: 'strip', label: 'Strip Types (JS)' },
+  { id: 'ast', label: 'AST' },
+  { id: 'format', label: 'Format (TS)' },
+  { id: 'tokens', label: 'Tokens' },
+];
+
 const JS_TABS: TabDef[] = [
   { id: 'ast', label: 'AST' },
   { id: 'tokens', label: 'Tokens' },
@@ -88,6 +103,15 @@ type AnalysisResult =
       refl: WgslReflection;
       dts: string;
       packer: string;
+    }
+  | {
+      kind: 'ts';
+      src: string;
+      elapsed: number;
+      tokens: TsToken[];
+      ast: TsProgram;
+      stripped: string;
+      formatted: string;
     }
   | {
       kind: 'js';
@@ -309,14 +333,14 @@ const renderStructRuler = (
       const colStart = s - rowStart + 2;
       const colSpan = e - s;
       const clickable = Boolean(seg.srcSpan);
-      const cell = Div()
-        .class(
-          seg.kind === 'hole'
-            ? 'mem-cell mem-hole'
-            : `mem-cell mem-field c${seg.colorIdx}${
-                clickable ? ' is-clickable' : ''
-              }`,
-        )
+      const cell = Div().class('mem-cell');
+      if (seg.kind === 'hole') {
+        cell.addClass('mem-hole');
+      } else {
+        cell.addClass('mem-field', `c${seg.colorIdx}`);
+        if (clickable) cell.addClass('is-clickable');
+      }
+      cell
         .style('grid-column', `${colStart} / span ${colSpan}`)
         .attr(
           'title',
@@ -406,12 +430,22 @@ const parseInitialState = (): {
       try {
         const bytes = base64UrlToBytes(codeB64);
         if (bytes) {
-          const lang: LangMode = params.get('lang') === 'js' ? 'js' : 'wgsl';
+          const rawLang = params.get('lang');
+          const lang: LangMode =
+            rawLang === 'js' ? 'js' : rawLang === 'ts' ? 'ts' : 'wgsl';
+          const defaultTab =
+            lang === 'wgsl' ? 'layout' : lang === 'ts' ? 'strip' : 'ast';
+          const file =
+            lang === 'wgsl'
+              ? 'shared.wesl'
+              : lang === 'ts'
+                ? 'shared.ts'
+                : 'shared.js';
           return {
             lang,
-            tab: params.get('tab') || (lang === 'wgsl' ? 'layout' : 'ast'),
+            tab: params.get('tab') || defaultTab,
             presetId: '',
-            file: lang === 'wgsl' ? 'shared.wesl' : 'shared.js',
+            file,
             code: new TextDecoder().decode(bytes),
           };
         }
@@ -462,9 +496,10 @@ createRoot(() => {
     setParsedSource(next);
   }, 60);
 
-  const tabs = computed<TabDef[]>(() =>
-    lang() === 'wgsl' ? WGSL_TABS : JS_TABS,
-  );
+  const tabs = computed<TabDef[]>(() => {
+    const mode = lang();
+    return mode === 'wgsl' ? WGSL_TABS : mode === 'ts' ? TS_TABS : JS_TABS;
+  });
 
   const resolvedTab = computed<string>(() => {
     const list = tabs();
@@ -492,6 +527,21 @@ createRoot(() => {
         const dts = generateWgslDts(refl);
         const packer = generateWgslPacker(refl);
         return { kind: 'wgsl', src, elapsed, mod, diags, refl, dts, packer };
+      } catch (err) {
+        return {
+          kind: 'error',
+          message: String(err instanceof Error ? err.message : err),
+        };
+      }
+    }
+    if (mode === 'ts') {
+      try {
+        const tokens = tokenizeTs(src);
+        const ast = parseTs(src);
+        const stripped = stripTypes(ast);
+        const formatted = generateTs(ast);
+        const elapsed = performance.now() - t0;
+        return { kind: 'ts', src, elapsed, tokens, ast, stripped, formatted };
       } catch (err) {
         return {
           kind: 'error',
@@ -554,6 +604,9 @@ createRoot(() => {
     if (res.kind === 'wgsl') {
       return `${res.elapsed.toFixed(2)} ms · ${res.mod.tokens.length} tokens · ${res.mod.declarations.length} decls`;
     }
+    if (res.kind === 'ts') {
+      return `${res.elapsed.toFixed(2)} ms · ${res.tokens.length} tokens · ${res.ast.body.length} stmts`;
+    }
     if (res.kind === 'js') {
       return `${res.elapsed.toFixed(2)} ms · ${res.tokens.length} tokens`;
     }
@@ -567,6 +620,8 @@ createRoot(() => {
     if (res.kind === 'wgsl' && tab === 'wesl') {
       return weslResult()?.linked.code ?? '';
     }
+    if (res.kind === 'ts' && tab === 'strip') return res.stripped;
+    if (res.kind === 'ts' && tab === 'format') return res.formatted;
     if (res.kind === 'js' && tab === 'codegen') return jsCodegen();
     return '';
   });
@@ -614,8 +669,12 @@ createRoot(() => {
 
   const shareCurrentState = (): void => {
     const bytes = new TextEncoder().encode(source());
-    const hash = `#lang=${lang()}&tab=${resolvedTab()}&code=${bytesToBase64Url(bytes)}`;
-    history.replaceState(null, '', hash);
+    const params = new URLSearchParams({
+      lang: lang(),
+      tab: resolvedTab(),
+      code: bytesToBase64Url(bytes),
+    });
+    history.replaceState(null, '', `#${params.toString()}`);
     void copyText(location.href).then((ok) => {
       if (ok) {
         message?.success('Share link copied to clipboard');
@@ -715,6 +774,7 @@ createRoot(() => {
             })
             .children(
               View('r-tab').attrs({ 'r-key': 'wgsl', label: 'WGSL / WESL' }),
+              View('r-tab').attrs({ 'r-key': 'ts', label: 'TypeScript' }),
               View('r-tab').attrs({ 'r-key': 'js', label: 'JavaScript' }),
             ),
         ),
@@ -1046,11 +1106,10 @@ createRoot(() => {
                         '0 diagnostics — no reverse smoothstep, struct shadowing, or duplicate bindings.',
                       );
                   }
-                  return diags.map((d) =>
-                    Div()
-                      .class(
-                        `diag${d.severity === 'warning' ? ' diag-warn' : ''}`,
-                      )
+                  return diags.map((d) => {
+                    const box = Div().class('diag');
+                    if (d.severity === 'warning') box.addClass('diag-warn');
+                    return box
                       .on('click', () => jumpToLine(d.line))
                       .children(
                         Div()
@@ -1062,8 +1121,8 @@ createRoot(() => {
                               .text(`line ${d.line}:${d.column}`),
                           ),
                         Div().class('diag-msg').text(d.message),
-                      ),
-                  );
+                      );
+                  });
                 },
               }),
 
@@ -1187,6 +1246,92 @@ createRoot(() => {
                         View('pre').class('code-block').text(w.minified),
                       ),
                   ];
+                },
+              }),
+
+              // TS: Strip Types (JS)
+              Match({
+                when: () => {
+                  const res = analysis();
+                  return res.kind === 'ts' && resolvedTab() === 'strip'
+                    ? res
+                    : null;
+                },
+                children: (ts) => () =>
+                  View('r-card')
+                    .class('pg-card')
+                    .attr('heading', 'Type-Stripped JavaScript')
+                    .attr(
+                      'description',
+                      'Erases interfaces, type aliases, generics, as/satisfies, and type-only imports',
+                    )
+                    .children(
+                      View('pre').class('code-block').text(ts().stripped),
+                    ),
+              }),
+
+              // TS: AST
+              Match({
+                when: () => {
+                  const res = analysis();
+                  return res.kind === 'ts' && resolvedTab() === 'ast'
+                    ? res
+                    : null;
+                },
+                children: (ts) => () =>
+                  Div()
+                    .class('ast-tree')
+                    .children(
+                      renderAstNode('Program', ts().ast, 0, selectRange),
+                    ),
+              }),
+
+              // TS: Format (TS)
+              Match({
+                when: () => {
+                  const res = analysis();
+                  return res.kind === 'ts' && resolvedTab() === 'format'
+                    ? res
+                    : null;
+                },
+                children: (ts) => () =>
+                  View('r-card')
+                    .class('pg-card')
+                    .attr('heading', 'Generated TypeScript (from TSESTree AST)')
+                    .children(
+                      View('pre').class('code-block').text(ts().formatted),
+                    ),
+              }),
+
+              // TS: Tokens
+              Match({
+                when: () => {
+                  const res = analysis();
+                  return res.kind === 'ts' && resolvedTab() === 'tokens'
+                    ? res
+                    : null;
+                },
+                children: (ts) => () => {
+                  const tokens = tokenizeTs(ts().src, {
+                    includeComments: true,
+                  });
+                  return Div()
+                    .class('chips')
+                    .children(
+                      tokens.map((tok) =>
+                        Span()
+                          .class('chip is-clickable')
+                          .attr(
+                            'title',
+                            `line ${tok.line}:${tok.column} (${tok.start}..${tok.end})`,
+                          )
+                          .on('click', () => selectRange(tok.start, tok.end))
+                          .children(
+                            Span().class('chip-kind').text(tok.kind),
+                            tok.value || 'EOF',
+                          ),
+                      ),
+                    );
                 },
               }),
 

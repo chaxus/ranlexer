@@ -17,6 +17,11 @@
       "import": "./dist/wgsl.js",
       "require": "./dist/wgsl.cjs"
     },
+    "./ts": {
+      "types": "./dist/src/ts/index.d.ts",
+      "import": "./dist/ts.js",
+      "require": "./dist/ts.cjs"
+    },
     "./vite-wgsl": {
       "types": "./dist/src/vite/wgsl.d.ts",
       "import": "./dist/vite-wgsl.js",

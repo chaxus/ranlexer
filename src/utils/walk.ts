@@ -1,74 +1,85 @@
-import type { Statement } from '@/ast/NodeType';
-import type { Node } from '@/ast/Node';
+export interface WalkableNode {
+  type: string;
+}
 
-let shouldSkip;
-let shouldAbort: boolean;
+export interface WalkContext {
+  skip: () => void;
+  abort: () => void;
+}
 
-type WalkOperate = (node: Node, parent?: Node, prop?: string) => void;
+export type WalkOperate<T extends WalkableNode = WalkableNode> = (
+  this: WalkContext,
+  node: T,
+  parent?: T,
+  prop?: string,
+) => void;
+
+export interface WalkOptions<T extends WalkableNode = WalkableNode> {
+  enter?: WalkOperate<T>;
+  leave?: WalkOperate<T>;
+}
+
+const SKIP_KEYS = new Set(['loc', 'span', '_scope', 'tokens']);
+
+const isWalkableNode = (value: unknown): value is WalkableNode =>
+  value != null &&
+  typeof value === 'object' &&
+  typeof (value as { type?: unknown }).type === 'string';
 
 /**
- * @description: Building a scope chain or logging a reference node requires one of the most basic operations: traversing the AST
- * @param {any} ast
- * @param {object} param2
- * @return {*}
+ * Re-entrant AST walker compatible with both ESTree (JS) and TSESTree (TS) nodes.
+ * Supports `this.skip()` to skip a node's children and `this.abort()` to halt traversal.
  */
-export function walk(
-  ast: Statement,
-  { enter, leave }: { enter: WalkOperate; leave: WalkOperate },
+export function walk<T extends WalkableNode = WalkableNode>(
+  ast: WalkableNode,
+  { enter, leave }: WalkOptions<T>,
 ): void {
-  shouldAbort = false;
-  visit(ast, undefined, enter, leave);
-}
+  let aborted = false;
 
-const context = {
-  skip: () => (shouldSkip = true),
-  abort: () => (shouldAbort = true),
-};
+  const visit = (
+    node: WalkableNode,
+    parent: WalkableNode | undefined,
+    prop?: string,
+  ): void => {
+    if (!node || aborted) return;
 
-const childKeys = {} as Record<string, string[]>;
+    let skipped = false;
+    const context: WalkContext = {
+      skip: () => {
+        skipped = true;
+      },
+      abort: () => {
+        aborted = true;
+      },
+    };
 
-const toString = Object.prototype.toString;
-
-function isArray(thing: any) {
-  return toString.call(thing) === '[object Array]';
-}
-
-function visit(
-  node: Node,
-  parent: Node | undefined,
-  enter: WalkOperate,
-  leave: WalkOperate,
-  prop?: string,
-) {
-  if (!node || shouldAbort) return;
-
-  if (enter) {
-    shouldSkip = false;
-    enter.call(context, node, parent, prop);
-    if (shouldSkip || shouldAbort) return;
-  }
-
-  const keys =
-    childKeys[node.type] ||
-    (childKeys[node.type] = Object.keys(node).filter(
-      (key) => typeof node[key as keyof Node] === 'object',
-    ));
-
-  let key, value: any;
-
-  for (let i = 0; i < keys.length; i++) {
-    key = keys[i];
-    value = node[key as keyof Node];
-    if (Array.isArray(value)) {
-      for (let j = 0; j < value.length; j++) {
-        visit(value[j], node, enter, leave, key);
-      }
-    } else if (value && value.type) {
-      visit(value, node, enter, leave, key);
+    if (enter) {
+      enter.call(context, node as T, parent as T | undefined, prop);
+      if (skipped || aborted) return;
     }
-  }
 
-  if (leave && !shouldAbort) {
-    leave(node, parent, prop);
-  }
+    const record = node as unknown as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (SKIP_KEYS.has(key)) continue;
+      const value = record[key];
+      if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) {
+          const item = value[i];
+          if (isWalkableNode(item)) {
+            visit(item, node, key);
+            if (aborted) return;
+          }
+        }
+      } else if (isWalkableNode(value)) {
+        visit(value, node, key);
+        if (aborted) return;
+      }
+    }
+
+    if (leave && !aborted) {
+      leave.call(context, node as T, parent as T | undefined, prop);
+    }
+  };
+
+  visit(ast, undefined);
 }

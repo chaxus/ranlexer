@@ -1,6 +1,6 @@
 {
   "name": "ranlexer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-dependency WGSL/WESL & JavaScript parser, static linter, W3C Table 15.4.1 struct reflector, and code generator",
   "homepage": "https://lexer.chaxus.com/",
   "type": "module",
@@ -26,6 +26,11 @@
       "types": "./dist/src/vite/wgsl.d.ts",
       "import": "./dist/vite-wgsl.js",
       "require": "./dist/vite-wgsl.cjs"
+    },
+    "./bundler": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/bundler.js",
+      "require": "./dist/bundler.cjs"
     }
   },
   "repository": {

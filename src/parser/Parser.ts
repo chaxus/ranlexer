@@ -140,8 +140,13 @@ export class Parser {
       ])
     )
       return this._parseVariableDeclaration();
-    console.log('Unexpected token:', this._getCurrentToken());
-    throw new Error('Unexpected token');
+    const unexpected = this._getCurrentToken();
+    const locStr = unexpected?.loc?.start
+      ? ` at ${unexpected.loc.start.line}:${unexpected.loc.start.column}`
+      : '';
+    throw new SyntaxError(
+      `Unexpected token '${unexpected?.value ?? unexpected?.type ?? 'EOF'}'${locStr}`,
+    );
   }
   private _isFunctionDeclaration() {
     const token = this._getCurrentToken();

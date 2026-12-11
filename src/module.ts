@@ -84,17 +84,12 @@ export class Module {
     this.reexports = {};
     this.declarations = {};
     this.external = external;
-    try {
-      const ast = parse(code);
-      const nodes = ast.body;
-      this.statements = nodes.map((node) => {
-        const magicString = this.magicString.snip(node.start, node.end);
-        return new Statement(node, magicString, this);
-      });
-    } catch (e) {
-      console.log('generate module fail: ', e);
-      throw e;
-    }
+    const ast = parse(code);
+    const nodes = ast.body;
+    this.statements = nodes.map((node) => {
+      const magicString = this.magicString.snip(node.start, node.end);
+      return new Statement(node, magicString, this);
+    });
     this.analyzeAST();
   }
 
@@ -141,8 +136,8 @@ export class Module {
       const name = isDefault
         ? 'default'
         : isNamespace
-        ? '*'
-        : specifier.imported.name;
+          ? '*'
+          : specifier.imported.name;
       this.imports[localName] = { source, name, localName };
     });
     this.addDependencies(source);

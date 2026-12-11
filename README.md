@@ -161,7 +161,7 @@ const tsCode = generateTs(program); // 'export const VERSION: string = "1.0.0";\
 - **parse**: Parse JavaScript code into an AST
 - **walk**: Walk through the AST to perform custom operations
 - **generate**: Generate JavaScript code from an AST
-- **build**: A lightweight build tool with tree-shaking
+- **build** (`ranlexer/bundler`): A lightweight Node.js build tool with tree-shaking
 
 ### parse
 
@@ -241,7 +241,7 @@ Generate a bundle by passing in options (all optional):
 - **external**: Modules excluded from bundling
 
 ```ts
-import { build } from 'ranlexer';
+import { build } from 'ranlexer/bundler';
 
 const bundle = await build(option);
 const code = bundle.generate();

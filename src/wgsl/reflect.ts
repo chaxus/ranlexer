@@ -134,7 +134,7 @@ export function reflectWgsl(
       aliases.set(decl.name, decl.type);
     } else if (decl.kind === 'const' && decl.init) {
       const val = parseIntLiteral(decl.init, constInts);
-      if (val !== null) constInts.set(decl.name, val);
+      if (val != null) constInts.set(decl.name, val);
     } else if (decl.kind === 'struct') {
       structDecls.set(decl.name, decl);
     }
@@ -165,7 +165,7 @@ export function reflectWgsl(
       const elemArg = typeRef.templateArgs[0];
       const elemLayout =
         typeof elemArg === 'string'
-          ? SCALAR_LAYOUTS[elemArg] ?? null
+          ? (SCALAR_LAYOUTS[elemArg] ?? null)
           : resolveTypeLayout(elemArg);
       if (!elemLayout) return null;
       return vecLayout(Number(vecMatch[1]), elemLayout);
@@ -175,7 +175,7 @@ export function reflectWgsl(
       const elemArg = typeRef.templateArgs[0];
       const elemLayout =
         typeof elemArg === 'string'
-          ? SCALAR_LAYOUTS[elemArg] ?? null
+          ? (SCALAR_LAYOUTS[elemArg] ?? null)
           : resolveTypeLayout(elemArg);
       if (!elemLayout) return null;
       return matLayout(Number(matMatch[1]), Number(matMatch[2]), elemLayout);
@@ -184,7 +184,7 @@ export function reflectWgsl(
       const elemArg = typeRef.templateArgs[0];
       const elemLayout =
         typeof elemArg === 'string'
-          ? SCALAR_LAYOUTS[elemArg] ?? null
+          ? (SCALAR_LAYOUTS[elemArg] ?? null)
           : resolveTypeLayout(elemArg);
       if (!elemLayout) return null;
       const stride = roundUp(elemLayout.align, elemLayout.size);
@@ -194,7 +194,7 @@ export function reflectWgsl(
       }
       const countRaw = typeof countArg === 'string' ? countArg : countArg.raw;
       const count = parseIntLiteral(countRaw, constInts);
-      if (count === null) {
+      if (count == null) {
         return { align: elemLayout.align, size: 0, stride };
       }
       return { align: elemLayout.align, size: count * stride, stride };
@@ -257,7 +257,7 @@ export function reflectWgsl(
     if (decl.kind === 'var') {
       const group = findAttrInt(decl.attrs, 'group', constInts);
       const binding = findAttrInt(decl.attrs, 'binding', constInts);
-      if (group !== null && binding !== null) {
+      if (group != null && binding != null) {
         const typeRaw = decl.type?.raw ?? 'unknown';
         bindings.push({
           group,

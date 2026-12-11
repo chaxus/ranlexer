@@ -7,18 +7,15 @@ on:
 jobs:
   lint:
     if: github.repository == 'chaxus/ranlexer'
-    timeout-minutes: 20
+    timeout-minutes: 15
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [ubuntu-latest]
-        node_version: [18, 20]
+        node_version: [20, 22]
         include:
-          # Active LTS + other OS
-          - os: macos-latest
-            node_version: 20
           - os: windows-latest
-            node_version: 20
+            node_version: 22
       fail-fast: false
     name: "Build&Test: node-${{ matrix.node_version }}, ${{ matrix.os }}"
     steps:
@@ -30,19 +27,18 @@ jobs:
         name: Install pnpm
         id: pnpm-install
         with:
-          version: 7
+          version: 9
           run_install: false
 
-      - name: Get pnpm store directory
-        id: pnpm-cache
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node_version }}
+          cache: pnpm
 
       - name: Install deps
         run: pnpm install
 
-      - name: format
+      - name: Format
         run: pnpm run format
 
       - name: Test
@@ -52,4 +48,4 @@ jobs:
         run: pnpm run lint
 
       - name: Build
-        run: pnpm run build
+        run: pnpm run build && pnpm run build:playground

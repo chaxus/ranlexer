@@ -77,7 +77,7 @@ export function lintWgsl(
 
       const low = parseNumericLiteral(a);
       const high = parseNumericLiteral(b);
-      if (low !== null && high !== null && low >= high) {
+      if (low != null && high != null && low >= high) {
         diagnostics.push({
           rule: 'no-reverse-smoothstep',
           severity: 'error',

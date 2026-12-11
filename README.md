@@ -12,7 +12,7 @@ Zero-dependency WGSL/WESL & JavaScript parser, W3C Table 15.4.1 struct layout re
 
 ## Interactive Playground
 
-Try WGSL/WESL & JavaScript parsing directly in the browser: **[chaxus.github.io/ranlexer](https://lexer.chaxus.com/)**
+Try WGSL/WESL & JavaScript parsing directly in the browser (responsive across desktop, tablet, and mobile): **[lexer.chaxus.com](https://lexer.chaxus.com/)**
 
 - **WGSL 16-Byte Alignment Ruler**: visualize W3C Table 15.4.1 field offsets, implicit padding holes, and generated `.d.ts`
 - **Static Shader Linter**: inspect reverse `smoothstep`, struct shadowing, and duplicate `@group/@binding` diagnostics with source jump
@@ -195,7 +195,7 @@ bundle.write();
 
 - **[WebGPU in Practice: Architecture, WGSL Engineering, and Shipping the Cordon Browser FPS](https://chaxus.com/notes/cordon/)** ([中文版](https://chaxus.com/cn/notes/cordon/)) — how `ranlexer/wgsl` locks CPU/GPU struct byte layouts in [cordon](https://cordon.chaxus.com/)
 - **[Building a JavaScript Parser in TypeScript](https://chaxus.com/notes/js-parser/)** ([中文版](https://chaxus.com/cn/notes/js-parser/)) — tokenizer, recursive-descent AST, and codegen design
-- Playground UI built with **[ranui](https://ran.chaxus.com/)** and **[ranuts](https://github.com/chaxus/ran)** — more projects and essays at **[chaxus.com](https://chaxus.com/)**
+- Playground UI built with **[@alixex/ranview](https://www.npmjs.com/package/@alixex/ranview)**, **[ranui](https://ran.chaxus.com/)**, and **[ranuts](https://github.com/chaxus/ran)** — more projects and essays at **[chaxus.com](https://chaxus.com/)**
 
 ## Meta
 

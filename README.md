@@ -15,9 +15,41 @@ Zero-dependency WGSL/WESL & JavaScript parser, W3C Table 15.4.1 struct layout re
 Try WGSL/WESL & JavaScript parsing directly in the browser (responsive across desktop, tablet, and mobile): **[lexer.chaxus.com](https://lexer.chaxus.com/)**
 
 - **WGSL 16-Byte Alignment Ruler**: visualize W3C Table 15.4.1 field offsets, implicit padding holes, and generated `.d.ts`
+- **One-Click Uniform Buffer Writer**: generate zero-dependency TypeScript `DataView` packers ready for `device.queue.writeBuffer()`
 - **Static Shader Linter**: inspect reverse `smoothstep`, struct shadowing, and duplicate `@group/@binding` diagnostics with source jump
 - **WESL `@if` Conditional Linker & Minifier**: toggle condition flags live and inspect dead-code elimination
 - **JavaScript AST & Codegen**: inspect recursive-descent AST nodes and tokens with reverse source highlighting
+
+### Spot 16-Byte Alignment Holes & Generate Buffer Writers
+
+```text
+struct BadUniform  (size: 32 B · align: 16 B · 2 holes · 12 B pad)
+off │ 0  1  2  3  4  5  6  7  8  9 10 11 │ 12 13 14 15
+  0 │ [        sunDir: vec3f (12 B)    ] │ [ pad 4 B ]
+ 16 │ [   uvScale: vec2f (8 B)   ] │ [  tail pad 8 B  ]
+```
+
+And copy the generated `DataView` writer directly from the Playground or `generateWgslPacker(reflection)`:
+
+```ts
+export const BAD_UNIFORM_BYTE_SIZE = 32;
+
+export function packBadUniform(
+  data: BadUniformData,
+  target: ArrayBuffer = new ArrayBuffer(BAD_UNIFORM_BYTE_SIZE),
+  byteOffset = 0,
+): ArrayBuffer {
+  const view = new DataView(target, byteOffset, BAD_UNIFORM_BYTE_SIZE);
+  // sunDir: vec3f @ offset 0 (12 B)
+  view.setFloat32(0, data.sunDir[0], true);
+  view.setFloat32(4, data.sunDir[1], true);
+  view.setFloat32(8, data.sunDir[2], true);
+  // uvScale: vec2f @ offset 16 (8 B)
+  view.setFloat32(16, data.uvScale[0], true);
+  view.setFloat32(20, data.uvScale[1], true);
+  return target;
+}
+```
 
 ## Install
 
@@ -34,6 +66,7 @@ Zero-dependency WGSL/WESL tokenizer, parser, struct layout reflector (W3C Table 
 ```ts
 import {
   generateWgslDts,
+  generateWgslPacker,
   linkWesl,
   lintWgsl,
   minifyWgsl,
@@ -52,6 +85,7 @@ const reflection = reflectWgsl(mod); // structs (byte offsets/sizes/align), @gro
 const diagnostics = lintWgsl(mod); // no-reverse-smoothstep, no-struct-shadowing, no-duplicate-binding
 const minified = minifyWgsl(linked.code); // spec-compliant token minifier (handles nested /* /* */ */)
 const dts = generateWgslDts(reflection);
+const packer = generateWgslPacker(reflection); // zero-dependency DataView Uniform Buffer writer
 ```
 
 ### `ranlexer/vite-wgsl`

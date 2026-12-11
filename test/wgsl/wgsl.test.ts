@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   generateWgslDts,
+  generateWgslPacker,
   linkWesl,
   lintWgsl,
   minifyWgsl,
@@ -314,5 +315,37 @@ describe('ranlexer/wgsl WESL linker (import + DCE + @if)', () => {
       '// comment mentioning helper and @if(FAKE) must stay intact',
     );
     expect(result.code).not.toMatch(/@if\s*\(\(A/);
+  });
+});
+
+describe('ranlexer/wgsl Uniform Buffer packer codegen', () => {
+  it('generates W3C Table 15.4.1 DataView writer for scalars, vectors, mat3x3f, and nested structs', () => {
+    const src = `
+      struct Light {
+        dir: vec3f,
+        intensity: f32,
+      }
+      struct Scene {
+        normalMat: mat3x3f,
+        light: Light,
+        flags: u32,
+      }
+    `;
+    const refl = reflectWgsl(parseWgsl(src));
+    const packer = generateWgslPacker(refl);
+
+    expect(packer).toContain('export const LIGHT_BYTE_SIZE = 16;');
+    expect(packer).toContain('export function packLight(');
+    expect(packer).toContain('view.setFloat32(0, data.dir[0], true);');
+    expect(packer).toContain('view.setFloat32(8, data.dir[2], true);');
+    expect(packer).toContain('view.setFloat32(12, data.intensity, true);');
+
+    expect(packer).toContain('export const SCENE_BYTE_SIZE = 80;');
+    // mat3x3f has 3 columns with 16-byte column stride
+    expect(packer).toContain('0 + c * 16 + r * 4');
+    // nested struct delegates to packLight at offset 48
+    expect(packer).toContain('packLight(data.light, target, byteOffset + 48);');
+    // u32 scalar at offset 64
+    expect(packer).toContain('view.setUint32(64, data.flags, true);');
   });
 });

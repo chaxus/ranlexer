@@ -27,7 +27,7 @@ export type {
 export { lintWgsl } from './lint';
 export { minifyWgsl } from './minify';
 export { parseWgsl } from './parser';
-export { generateWgslDts, reflectWgsl } from './reflect';
+export { generateWgslDts, generateWgslPacker, reflectWgsl } from './reflect';
 export {
   tokenizeWgsl,
   WGSL_KEYWORDS,

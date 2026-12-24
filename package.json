@@ -25,6 +25,16 @@
       "import": "./dist/ts.js",
       "require": "./dist/ts.cjs"
     },
+    "./markdown": {
+      "types": "./dist/src/markdown/index.d.ts",
+      "import": "./dist/markdown.js",
+      "require": "./dist/markdown.cjs"
+    },
+    "./stream": {
+      "types": "./dist/src/stream/index.d.ts",
+      "import": "./dist/stream.js",
+      "require": "./dist/stream.cjs"
+    },
     "./vite-wgsl": {
       "types": "./dist/src/vite/wgsl.d.ts",
       "import": "./dist/vite-wgsl.js",

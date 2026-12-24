@@ -15,6 +15,8 @@ export default defineConfig({
         index: resolve(__dirname, 'index.ts'),
         wgsl: resolve(__dirname, 'src/wgsl/index.ts'),
         ts: resolve(__dirname, 'src/ts/index.ts'),
+        markdown: resolve(__dirname, 'src/markdown/index.ts'),
+        stream: resolve(__dirname, 'src/stream/index.ts'),
         'vite-wgsl': resolve(__dirname, 'src/vite/wgsl.ts'),
         bundler: resolve(__dirname, 'src/index.ts'),
         cli: resolve(__dirname, 'src/cli.ts'),

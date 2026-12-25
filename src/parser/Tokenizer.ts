@@ -234,7 +234,6 @@ export class Tokenizer {
   private _options: TokenizerOption;
   private _line: number;
   private _column: number;
-  private _index: number;
   /**
    * @description: Parameters are snippets of code
    * @param {string} input
@@ -244,7 +243,6 @@ export class Tokenizer {
     this._source = input; // Obtain source code
     this._line = 1;
     this._column = 0;
-    this._index = 0;
   }
   /**
    * @description: Main program, scan string to generate token
@@ -271,7 +269,6 @@ export class Tokenizer {
       // 1. Determines whether it is a delimiter
       if (isWhiteSpace(currentChar)) {
         this._currentIndex++;
-        this._index++;
         this._column++;
         continue;
       }
@@ -279,7 +276,6 @@ export class Tokenizer {
         this._currentIndex++;
         this._column = 0;
         this._line++;
-        this._index++;
         continue;
       }
       // 2. instanceof
@@ -496,13 +492,6 @@ export class Tokenizer {
    */
   private _getCurrentChar() {
     return this._source[this._currentIndex];
-  }
-
-  private _getNextChar(index: number = 1) {
-    if (this._currentIndex + index < this._source.length) {
-      return this._source[this._currentIndex + index];
-    }
-    return '';
   }
 
   private _getNextNumberChar(index: number = 1) {

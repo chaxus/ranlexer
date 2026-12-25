@@ -68,4 +68,16 @@ describe('ranlexer/markdown deterministic AST parser', () => {
     );
     expect(beautifyLatex('\\sqrt{x_1^2 + y_1^2}')).toBe('√(x₁² + y₁²)');
   });
+
+  it('gracefully closes truncated streaming bold spans at EOF without leaking raw asterisks', () => {
+    const inlines = parseInlineMarkdown('Intro **AI');
+    expect(inlines).toEqual([
+      { type: 'text', text: 'Intro ' },
+      { type: 'strong', text: 'AI' },
+    ]);
+    // Standalone trailing `**` with no text after it stays plain text
+    expect(parseInlineMarkdown('Intro **')).toEqual([
+      { type: 'text', text: 'Intro **' },
+    ]);
+  });
 });

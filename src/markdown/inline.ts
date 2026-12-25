@@ -315,13 +315,20 @@ export function parseInlineMarkdown(text: string): MarkdownInline[] {
       }
     }
 
-    // Strong: **...**
+    // Strong: **...** (also gracefully closes truncated streaming bold at EOF)
     if (ch === '*' && text[i + 1] === '*') {
       const close = text.indexOf('**', i + 2);
       if (close !== -1 && close > i + 2) {
         flushText();
         out.push({ type: 'strong', text: text.slice(i + 2, close) });
         i = close + 2;
+        continue;
+      }
+      const tail = text.slice(i + 2);
+      if (tail.length > 0 && !tail.includes('\n')) {
+        flushText();
+        out.push({ type: 'strong', text: tail });
+        i = text.length;
         continue;
       }
     }
